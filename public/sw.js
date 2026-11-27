@@ -5,7 +5,7 @@
  * Strictly NEVER caches user inputs, cryptographic keys, outputs, or form data.
  */
 
-const CACHE_NAME = 'devforge-cache-v1.0.0';
+const CACHE_NAME = 'devforge-cache-v1.0.1';
 
 // App shell assets to pre-cache on install
 const PRECACHE_ASSETS = [

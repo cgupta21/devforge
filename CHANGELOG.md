@@ -2,6 +2,26 @@
 
 All notable changes to the DevForge developer workstation are documented here.
 
+## [1.0.1] - 2026-11-28
+
+### Added
+
+- Cloudflare Web Analytics compatibility.
+- Restricted CSP permissions for the analytics beacon and reporting endpoint.
+
+### Changed
+
+- Updated privacy policy and analytics disclosures.
+- Updated homepage, sidebar and footer privacy messaging.
+- Improved consistency between static and client-rendered privacy pages.
+- Updated active application version to 1.0.1.
+- Updated PWA cache version to `devforge-cache-v1.0.1`.
+
+### Fixed
+
+- Cloudflare analytics reporting requests blocked by Content Security Policy.
+- Contradictory zero-tracking and zero-telemetry statements.
+
 ## [1.0.0] - 2026-11-26
 
 ### Added

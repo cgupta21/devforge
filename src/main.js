@@ -84,7 +84,7 @@ $('#app').innerHTML = `
 </div>
 <footer>
   <div class="footer-left">
-    <span>DEVFORGE / PRECISION DEVELOPER SUITE v1.0.0</span>
+    <span>DEVFORGE / PRECISION DEVELOPER SUITE v1.0.1</span>
     <span class="footer-dot">•</span>
     <span>100 TOOLS ONLINE</span>
   </div>

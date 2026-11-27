@@ -62,7 +62,7 @@ export function renderAboutPage() {
       <section class="info-page-section">
         <h2>Industrial Visual Identity</h2>
         <p>DevForge takes inspiration from precision metalworking and foundry craft. The anvil and hammer symbolize raw ideas being forged into production-ready software.</p>
-        <p>Build 03 — Version 1.0.0 (Production Release Candidate)</p>
+        <p>Version 1.0.1</p>
       </section>
     </div>
   </div>
@@ -77,7 +77,7 @@ export function renderPrivacyPage() {
     title: 'Privacy Policy',
     meta: 'Effective Date: November 2026 · Client-side privacy statement',
     intro:
-      'DevForge is fundamentally designed around client-side execution. Your code, inputs, files, and outputs are never transmitted over the network or saved to remote servers.',
+      'DevForge is designed for local client-side developer tool processing with cookieless website performance analytics.',
   });
 
   return `
@@ -126,7 +126,7 @@ export function renderTermsPage() {
     breadcrumb: 'Terms of Use',
     eyebrow: 'LEGAL INFORMATION',
     title: 'Terms of Use',
-    meta: 'Version 1.0.0 · Draft for Owner Review',
+    meta: 'Version 1.0.1 · Draft for Owner Review',
     intro:
       'Terms of use, output verification guidelines, and license disclosures for the DevForge developer workstation.',
   });
