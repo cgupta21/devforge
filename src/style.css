@@ -170,13 +170,15 @@ aside {
   align-items: center;
   gap: 7px;
   border: 1px solid var(--line);
-  padding: 9px;
+  padding: 4px 9px;
   border-radius: 5px;
   color: var(--muted);
 }
 .search input {
   min-width: 0;
   width: 100%;
+  min-height: 28px;
+  padding: 4px 0;
   background: none;
   border: 0;
   color: var(--text);
@@ -234,7 +236,7 @@ small {
   font-family: Consolas, monospace;
   font-size: 10px;
   background: rgba(209, 47, 47, 0.12);
-  color: var(--bright);
+  color: #f87171;
   border: 1px solid rgba(209, 47, 47, 0.3);
   padding: 2px 6px;
   border-radius: 3px;
@@ -284,7 +286,7 @@ small {
   color: var(--bright);
 }
 .navitem.active .navitem-count {
-  color: var(--bright);
+  color: #f87171;
   opacity: 1;
 }
 .navitem:hover:not(.active) {
@@ -313,6 +315,23 @@ small {
 }
 .footer-dot {
   color: var(--line);
+}
+.footer-nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.footer-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  transition: color var(--duration-fast);
+}
+.footer-nav a:hover {
+  color: var(--text);
 }
 
 /* Command Palette Overlay & Dialog */
@@ -617,10 +636,10 @@ p {
   margin-bottom: 6px;
   font-family: Consolas, monospace;
   font-size: 9px;
-  color: #65776d;
+  color: #7a8f83;
 }
 .feed-step {
-  color: var(--bright);
+  color: #ef5350;
   font-weight: bold;
 }
 .raw-data-carrier {
@@ -829,7 +848,7 @@ p {
   gap: 4px;
 }
 .status-stage .step-num {
-  color: var(--bright);
+  color: #ef5350;
   font-weight: bold;
 }
 
@@ -1097,7 +1116,7 @@ p {
   color: var(--muted);
 }
 .card-arrow {
-  color: var(--bright);
+  color: #ef5350;
   font-size: 14px;
   font-weight: bold;
   transition: transform var(--duration-fast);
@@ -1393,6 +1412,11 @@ footer {
 .light .error#status {
   color: #a31c1b;
 }
+.light .total-tools-badge,
+.light .navitem.active .navitem-count,
+.light .card-arrow {
+  color: #a31c1b;
+}
 @media (max-width: 1050px) {
   .shell {
     grid-template-columns: 190px 1fr;
@@ -1480,6 +1504,13 @@ footer {
   .footer-nav {
     flex-wrap: wrap;
   }
+  .footer-nav {
+    gap: 6px 10px;
+  }
+  .footer-nav a {
+    min-height: 44px;
+    padding: 8px 10px;
+  }
   .header-right {
     gap: 6px;
   }
@@ -1500,6 +1531,9 @@ footer {
   .brand img {
     width: 26px;
     height: 26px;
+  }
+  :root:not(.light) .brand span {
+    color: #ef5350;
   }
 }
 @media (prefers-reduced-motion: reduce) {

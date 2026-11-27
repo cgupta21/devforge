@@ -85,7 +85,7 @@ $('#app').innerHTML = `
 <footer>
   <div class="footer-left">
     <span>DEVFORGE / PRECISION DEVELOPER SUITE v1.0.1</span>
-    <span class="footer-dot">•</span>
+    <span class="footer-dot" aria-hidden="true">•</span>
     <span>100 TOOLS ONLINE</span>
   </div>
   <div class="footer-nav">
@@ -349,7 +349,7 @@ function renderCards() {
 
     el.innerHTML = `
 <div class="card-top">
-  <span class="tool-symbol" title="${t.category}"></span>
+  <span class="tool-symbol" aria-hidden="true"></span>
   <button class="star" aria-label="Toggle favorite for ${t.name}" aria-pressed="${isFavorite}" title="${isFavorite ? 'Remove from favorites' : 'Add to favorites'}">
     ${isFavorite ? icons.star : icons.starOutline}
   </button>
@@ -358,8 +358,8 @@ function renderCards() {
   <h3>${t.name}</h3>
   <p>${t.desc}</p>
   <div class="card-bottom">
-    <span class="card-category"><span class="cat-svg">${getCategorySvg(t.category)}</span> ${t.category}</span>
-    <span class="card-arrow">↗</span>
+    <span class="card-category"><span class="cat-svg" aria-hidden="true">${getCategorySvg(t.category)}</span> ${t.category}</span>
+    <span class="card-arrow" aria-hidden="true">↗</span>
   </div>
 </a>
 `;
