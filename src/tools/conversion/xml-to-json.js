@@ -1,0 +1,65 @@
+/**
+ * XML to JSON Conversion Tool
+ * Parses XML into JSON with attribute preservation, DTD entity rejection,
+ * and clear mapping rules.
+ */
+
+import { XMLParser } from 'fast-xml-parser';
+
+export const xmlToJsonTool = {
+  id: 'xml-to-json',
+  name: 'XML to JSON',
+  category: 'Data Conversion',
+  symbol: 'XML➔',
+  desc: 'Parse XML documents into structured JSON with attribute and text preservation.',
+  actions: ['Convert'],
+  example: `<?xml version="1.0" encoding="UTF-8"?>\n<catalog>\n  <tool id="1">\n    <name>DevForge</name>\n    <active>true</active>\n  </tool>\n  <tool id="2">\n    <name>Anvil</name>\n    <active>false</active>\n  </tool>\n</catalog>`,
+  options: [
+    {
+      id: 'preserveAttributes',
+      label: 'Preserve Attributes (prefix @_)',
+      type: 'checkbox',
+      default: true,
+    },
+    {
+      id: 'indent',
+      label: 'Indent',
+      type: 'select',
+      choices: ['2', '4', 'Compact'],
+      default: '2',
+    },
+  ],
+  run: (input, action, options = {}) => {
+    if (!input || !input.trim()) {
+      throw new Error('Input is empty. Enter XML to convert.');
+    }
+
+    // Security check: reject DTD / DOCTYPE and external entity declarations (XXE mitigation)
+    if (/<!DOCTYPE/i.test(input) || /<!ENTITY/i.test(input)) {
+      throw new Error(
+        'XML DTD and ENTITY definitions are rejected for security reasons.',
+      );
+    }
+
+    const parser = new XMLParser({
+      ignoreAttributes: options.preserveAttributes === false,
+      attributeNamePrefix: '@_',
+      textNodeName: '#text',
+      parseTagValue: true,
+      parseAttributeValue: true,
+      trimValues: true,
+      processEntities: false, // Disallow resolving external entities
+    });
+
+    let result;
+    try {
+      result = parser.parse(input);
+    } catch (err) {
+      throw new Error(`XML Parsing Error: ${err.message}`);
+    }
+
+    const space =
+      options.indent === '4' ? 4 : options.indent === 'Compact' ? 0 : 2;
+    return JSON.stringify(result, null, space);
+  },
+};

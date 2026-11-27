@@ -1,0 +1,253 @@
+/**
+ * DevForge Build-Time Static Page & SEO Asset Generator
+ * Generates pre-rendered static HTML files for all 100 tools and public pages
+ * (/, /about/, /privacy/, /terms/, /help/), complete with unique metadata,
+ * Open Graph tags, JSON-LD structured data, sitemap.xml, and robots.txt.
+ */
+
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { allToolsMetadata } from '../src/core/tool-metadata.js';
+
+const distDir = join(process.cwd(), 'dist');
+if (!existsSync(distDir)) {
+  console.error(
+    '[SEO Generator] Error: dist directory does not exist. Run vite build first.',
+  );
+  process.exit(1);
+}
+
+// Production site URL from environment or fallback
+const siteUrl = (process.env.SITE_URL || '').replace(/\/+$/, '');
+
+// Read built index.html shell
+const indexShell = readFileSync(join(distDir, 'index.html'), 'utf-8');
+
+function escapeHtml(str) {
+  if (!str) return '';
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function writeHtmlPage(
+  routePath,
+  title,
+  desc,
+  ogType = 'website',
+  structuredData = null,
+  initialContent = '',
+) {
+  const cleanPath = routePath.replace(/^\/+|\/+$/g, '');
+  const targetDir = cleanPath ? join(distDir, cleanPath) : distDir;
+  if (!existsSync(targetDir)) {
+    mkdirSync(targetDir, { recursive: true });
+  }
+
+  const pageUrl = siteUrl
+    ? `${siteUrl}/${cleanPath ? cleanPath + '/' : ''}`
+    : '';
+  const canonicalTag = pageUrl
+    ? `<link rel="canonical" href="${pageUrl}" />`
+    : '';
+
+  let ogMeta = `
+    <meta property="og:title" content="${escapeHtml(title)}" />
+    <meta property="og:description" content="${escapeHtml(desc)}" />
+    <meta property="og:type" content="${ogType}" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="${escapeHtml(title)}" />
+    <meta name="twitter:description" content="${escapeHtml(desc)}" />
+  `;
+
+  if (siteUrl) {
+    ogMeta += `
+      <meta property="og:url" content="${pageUrl}" />
+      <meta property="og:image" content="${siteUrl}/brand/social-preview.png" />
+      <meta name="twitter:image" content="${siteUrl}/brand/social-preview.png" />
+    `;
+  }
+
+  let ldJsonTag = '';
+  if (structuredData) {
+    ldJsonTag = `<script type="application/ld+json">${JSON.stringify(structuredData)}</script>`;
+  }
+
+  // Inject metadata into shell
+  let html = indexShell
+    .replace(/<title>.*?<\/title>/, `<title>${escapeHtml(title)}</title>`)
+    .replace(
+      /<meta\s+name="description"\s+content=".*?"\s*\/?>/,
+      `<meta name="description" content="${escapeHtml(desc)}" />\n    ${canonicalTag}\n    ${ogMeta}\n    ${ldJsonTag}`,
+    );
+
+  // If initial content provided, place inside #app for SEO crawlers before JS hydration
+  if (initialContent) {
+    html = html.replace(
+      '<div id="app"></div>',
+      `<div id="app"><noscript>${initialContent}</noscript></div>`,
+    );
+  }
+
+  writeFileSync(join(targetDir, 'index.html'), html, 'utf-8');
+}
+
+console.log('[SEO Generator] Generating public informational pages...');
+
+// 1. Homepage
+writeHtmlPage(
+  '/',
+  'DevForge — 100 Free Precision Developer Tools',
+  'DevForge is a precision developer platform with 100 free client-side tools for formatting, validation, conversion, cryptography, and inspection with zero tracking.',
+  'website',
+  {
+    '@context': 'https://schema.org',
+    '@type': 'WebApplication',
+    name: 'DevForge',
+    applicationCategory: 'DeveloperApplication',
+    operatingSystem: 'All',
+    description:
+      'Precision developer tools running 100% locally in your browser.',
+    offers: {
+      '@type': 'Offer',
+      price: '0',
+      priceCurrency: 'USD',
+    },
+  },
+);
+
+// 2. About Page
+writeHtmlPage(
+  '/about/',
+  'About DevForge — Local Precision Developer Suite',
+  'Learn about DevForge, our industrial design philosophy, privacy-first local architecture, and 100 client-side developer utilities.',
+);
+
+// 3. Privacy Policy Page
+writeHtmlPage(
+  '/privacy/',
+  'Privacy Policy — DevForge',
+  'DevForge client-side privacy notice: zero tracking, no remote data transmission, and local-only processing in your browser.',
+);
+
+// 4. Terms of Use Page
+writeHtmlPage(
+  '/terms/',
+  'Terms of Use — DevForge',
+  'Terms of use and license notices for DevForge client-side developer utilities.',
+);
+
+// 5. Help & FAQ Page
+writeHtmlPage(
+  '/help/',
+  'Help & FAQ — DevForge Documentation',
+  'Frequently asked questions, shortcuts (Ctrl+K), offline mode usage, and documentation for DevForge developer tools.',
+);
+
+// 6. Third-Party Licenses Page
+writeHtmlPage(
+  '/licenses/',
+  'Third-Party Software & Licenses — DevForge',
+  'Open-source software licenses, copyright notices, and permissive attributions for DevForge dependencies.',
+);
+
+// 7. Tools Directory
+writeHtmlPage(
+  '/tools/',
+  'Developer Tool Directory (100 Tools) — DevForge',
+  'Browse the complete catalog of 100 precision developer tools across JSON, YAML, Cryptography, Formatting, Networking, and CSS.',
+);
+
+console.log('[SEO Generator] Generating static pages for all 100 tools...');
+
+// Generate individual tool static pages
+for (const tool of allToolsMetadata) {
+  const toolTitle = `${tool.name} — DevForge`;
+  const toolDesc = `${tool.desc} 100% client-side ${tool.category} developer tool. No data leaves your machine.`;
+
+  const structuredData = {
+    '@context': 'https://schema.org',
+    '@type': 'SoftwareApplication',
+    name: tool.name,
+    applicationCategory: 'DeveloperApplication',
+    operatingSystem: 'All',
+    description: tool.desc,
+    offers: {
+      '@type': 'Offer',
+      price: '0',
+      priceCurrency: 'USD',
+    },
+  };
+
+  const initialContent = `
+    <header><h1>${escapeHtml(tool.name)}</h1></header>
+    <main>
+      <p><strong>Category:</strong> ${escapeHtml(tool.category)}</p>
+      <p>${escapeHtml(tool.desc)}</p>
+      <h2>Supported Operations</h2>
+      <ul>${tool.actions.map((a) => `<li>${escapeHtml(a)}</li>`).join('')}</ul>
+      <h2>Sample Usage</h2>
+      <pre><code>${escapeHtml(tool.example || '')}</code></pre>
+      <p><em>Privacy Notice: All computation is executed locally in your browser via Web Workers and Web Crypto.</em></p>
+      <nav><a href="/">Back to all 100 tools</a></nav>
+    </main>
+  `;
+
+  // Write under /tools/<tool-id>/
+  writeHtmlPage(
+    `/tools/${tool.id}/`,
+    toolTitle,
+    toolDesc,
+    'article',
+    structuredData,
+    initialContent,
+  );
+}
+
+console.log('[SEO Generator] Generating sitemap.xml...');
+
+// 7. Sitemap.xml
+const publicRoutes = [
+  '',
+  'tools/',
+  'about/',
+  'help/',
+  'privacy/',
+  'terms/',
+  'licenses/',
+  ...allToolsMetadata.map((t) => `tools/${t.id}/`),
+];
+
+const baseUrl = siteUrl || 'https://devforge.tools';
+const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${publicRoutes
+  .map(
+    (r) => `  <url>
+    <loc>${baseUrl}/${r}</loc>
+    <changefreq>monthly</changefreq>
+  </url>`,
+  )
+  .join('\n')}
+</urlset>`;
+
+writeFileSync(join(distDir, 'sitemap.xml'), sitemapXml, 'utf-8');
+
+console.log('[SEO Generator] Generating robots.txt...');
+
+// 8. Robots.txt
+const robotsTxt = `# DevForge Production Robots Configuration
+User-agent: *
+Allow: /
+
+Sitemap: ${baseUrl}/sitemap.xml
+`;
+
+writeFileSync(join(distDir, 'robots.txt'), robotsTxt, 'utf-8');
+
+console.log(
+  `[SEO Generator] Complete: Successfully generated ${publicRoutes.length} pages, sitemap.xml, and robots.txt.`,
+);

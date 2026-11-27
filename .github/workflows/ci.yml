@@ -1,0 +1,45 @@
+name: DevForge CI Verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify Prettier Code Formatting
+        run: npm run format:check
+
+      - name: Run Unit Tests (100 Tools + Regressions)
+        run: npm test
+
+      - name: Run Production Build & SEO Generation
+        run: npm run build
+
+      - name: Run Security Audit
+        run: npm audit --audit-level=high
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Browser Smoke Tests
+        run: node test-browser-smoke.mjs
