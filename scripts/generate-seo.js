@@ -221,7 +221,7 @@ const publicRoutes = [
   ...allToolsMetadata.map((t) => `tools/${t.id}/`),
 ];
 
-const baseUrl = siteUrl || 'https://devforge.tools';
+const baseUrl = siteUrl || 'https://devforge-tools.pages.dev';
 const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${publicRoutes

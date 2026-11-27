@@ -1,7 +1,9 @@
 # DevForge
 
 **Tagline:** All-in-one developer tools  
-**Slogan:** Engineer. Transform. Build.
+**Slogan:** Engineer. Transform. Build.  
+**Live Application:** [https://devforge-tools.pages.dev](https://devforge-tools.pages.dev)  
+**GitHub Repository:** [https://github.com/cgupta21/devforge](https://github.com/cgupta21/devforge)
 
 DevForge is a privacy-first, client-side developer utility platform built with native Web standards (JavaScript ES modules, Web Workers, Web Crypto, SVG, and CSS) and Vite.
 

@@ -1,1 +1,3 @@
-/* /index.html 200
+# Cloudflare Pages Redirects
+# Static pages (/about/, /privacy/, /terms/, /help/, /licenses/, /tools/<id>/)
+# are served natively by Cloudflare Pages directly from their respective index.html.

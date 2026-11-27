@@ -33,9 +33,8 @@
 
 ## 2. Owner Decisions Required Prior to Public Launch
 
-1. **Production Domain Selection:** Set `SITE_URL` in hosting provider
-   environment variables (e.g., `https://devforge.tools` or
-   `https://devforge.io`).
+1. **Production Domain Selection:** Approved production domain configured as
+   `https://devforge-tools.pages.dev` (`SITE_URL`).
 2. **Hosting Provider:** Choose preferred static hosting platform (Vercel or
    Cloudflare Pages). Configurations for both are prepared (`vercel.json`,
    `public/_headers`, `public/_redirects`).

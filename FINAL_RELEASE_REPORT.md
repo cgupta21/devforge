@@ -145,9 +145,8 @@ administrative decisions must be finalized by the project owner prior to public
 deployment:
 
 1. **Domain Name Registration & Configuration:**
-   - Select and register production domain (e.g., `https://devforge.tools` or
-     `https://devforge.dev`).
-   - Configure `SITE_URL` in hosting provider build environment.
+   - Approved production domain: `https://devforge-tools.pages.dev`.
+   - Configure `SITE_URL=https://devforge-tools.pages.dev` in hosting provider build environment.
 2. **Hosting Platform Selection:**
    - Deploy to preferred static hosting provider (Vercel or Cloudflare Pages)
      using the pre-configured headers and redirects.
