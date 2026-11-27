@@ -32,7 +32,7 @@ export function renderMachineHtml() {
 
     <!-- Forging Impact Chamber -->
     <div class="chamber" aria-hidden="true">
-      <div class="chamber-rivets top-rivets">• • • • •</div>
+      <div class="chamber-rivets top-rivets" aria-hidden="true"><span class="rivet"></span><span class="rivet"></span><span class="rivet"></span><span class="rivet"></span><span class="rivet"></span></div>
       
       <!-- Hydraulic Piston Assembly -->
       <div class="hydraulic-housing">
@@ -83,7 +83,7 @@ export function renderMachineHtml() {
         </svg>
       </div>
 
-      <div class="chamber-rivets bottom-rivets">• • • • •</div>
+      <div class="chamber-rivets bottom-rivets" aria-hidden="true"><span class="rivet"></span><span class="rivet"></span><span class="rivet"></span><span class="rivet"></span><span class="rivet"></span></div>
     </div>
 
     <!-- Output Feed Conveyor -->

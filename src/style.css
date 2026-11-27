@@ -184,6 +184,10 @@ aside {
   color: var(--text);
   font-size: 13px;
 }
+.search input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
 kbd {
   font-size: 10px;
   white-space: nowrap;
@@ -274,7 +278,6 @@ small {
   font-family: Consolas, monospace;
   font-size: 10px;
   color: var(--muted);
-  opacity: 0.6;
 }
 .navitem.active {
   background: rgba(163, 28, 27, 0.15);
@@ -314,7 +317,12 @@ small {
   gap: 12px;
 }
 .footer-dot {
-  color: var(--line);
+  display: inline-block;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--line);
+  flex-shrink: 0;
 }
 .footer-nav {
   display: flex;
@@ -692,17 +700,23 @@ p {
   position: absolute;
   left: 0;
   right: 0;
-  text-align: center;
-  font-size: 12px;
-  letter-spacing: 8px;
-  color: #404843;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 11px;
   user-select: none;
 }
+.chamber-rivets .rivet {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #404843;
+}
 .chamber-rivets.top-rivets {
-  top: 2px;
+  top: 6px;
 }
 .chamber-rivets.bottom-rivets {
-  bottom: 2px;
+  bottom: 6px;
 }
 .hydraulic-housing {
   position: absolute;
@@ -1050,7 +1064,7 @@ p {
   background: rgba(163, 28, 27, 0.12);
   border: 1px solid rgba(209, 47, 47, 0.35);
   border-radius: var(--radius-sm);
-  color: var(--bright);
+  color: #f87171;
   width: 44px;
   height: 44px;
   font-size: 20px;
@@ -1414,6 +1428,7 @@ footer {
 }
 .light .total-tools-badge,
 .light .navitem.active .navitem-count,
+.light .tool-symbol,
 .light .card-arrow {
   color: #a31c1b;
 }
