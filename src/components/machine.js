@@ -26,7 +26,7 @@ export function renderMachineHtml() {
       </div>
       <div class="conveyor-rail" aria-hidden="true">
         <div class="rail-teeth"></div>
-        <div class="flow-cursor"></div>
+        <div class="rail-track"><div class="flow-cursor"></div></div>
       </div>
     </div>
 
@@ -97,7 +97,7 @@ export function renderMachineHtml() {
       </div>
       <div class="conveyor-rail" aria-hidden="true">
         <div class="rail-teeth"></div>
-        <div class="flow-cursor"></div>
+        <div class="rail-track"><div class="flow-cursor"></div></div>
       </div>
     </div>
   </div>

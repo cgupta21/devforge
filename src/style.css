@@ -678,13 +678,20 @@ p {
   margin-top: 8px;
   border: 1px solid #23352b;
 }
+.conveyor-rail .rail-track {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -24px;
+  right: 0;
+}
 .conveyor-rail .flow-cursor {
   position: absolute;
   top: 0;
   bottom: 0;
+  left: 0;
   width: 24px;
   background: linear-gradient(90deg, transparent, var(--bright), transparent);
-  left: -24px;
 }
 .chamber {
   width: 44%;
@@ -735,7 +742,8 @@ p {
   background: linear-gradient(90deg, #444, #999, #444);
   border: 1px solid #222;
   box-shadow: 0 0 4px rgba(0, 0, 0, 0.8);
-  transition: height var(--duration-fast);
+  transform-origin: top center;
+  transition: transform var(--duration-fast);
 }
 .piston-collar {
   width: 26px;
@@ -875,6 +883,10 @@ p {
 .processing .piston-shaft {
   animation: pistonStroke 1.4s infinite cubic-bezier(0.12, 0.8, 0.32, 1);
 }
+.demo .piston-collar,
+.processing .piston-collar {
+  animation: pistonCollarStroke 1.4s infinite cubic-bezier(0.12, 0.8, 0.32, 1);
+}
 .demo .impact-flash,
 .processing .impact-flash {
   animation: flashBurst 1.4s infinite;
@@ -883,8 +895,8 @@ p {
 .processing .spark-cluster .spark {
   animation: sparkShower 1.4s infinite;
 }
-.demo .conveyor-rail .flow-cursor,
-.processing .conveyor-rail .flow-cursor {
+.demo .conveyor-rail .rail-track,
+.processing .conveyor-rail .rail-track {
   animation: railConveyor 1.4s infinite linear;
 }
 
@@ -931,22 +943,45 @@ p {
   0%,
   15%,
   100% {
-    height: 60px;
+    transform: scaleY(1);
   }
   46% {
-    height: 50px;
+    transform: scaleY(0.833333);
   }
   54% {
-    height: 92px;
+    transform: scaleY(1.533333);
   }
   58% {
-    height: 88px;
+    transform: scaleY(1.466667);
   }
   64% {
-    height: 92px;
+    transform: scaleY(1.533333);
   }
   75% {
-    height: 60px;
+    transform: scaleY(1);
+  }
+}
+
+@keyframes pistonCollarStroke {
+  0%,
+  15%,
+  100% {
+    transform: translateY(0);
+  }
+  46% {
+    transform: translateY(-10px);
+  }
+  54% {
+    transform: translateY(32px);
+  }
+  58% {
+    transform: translateY(28px);
+  }
+  64% {
+    transform: translateY(32px);
+  }
+  75% {
+    transform: translateY(0);
   }
 }
 
@@ -984,10 +1019,10 @@ p {
 
 @keyframes railConveyor {
   0% {
-    left: -24px;
+    transform: translateX(0);
   }
   100% {
-    left: 100%;
+    transform: translateX(100%);
   }
 }
 
@@ -996,12 +1031,14 @@ p {
   .processing .hammer-assembly,
   .demo .piston-shaft,
   .processing .piston-shaft,
+  .demo .piston-collar,
+  .processing .piston-collar,
   .demo .impact-flash,
   .processing .impact-flash,
   .demo .spark-cluster .spark,
   .processing .spark-cluster .spark,
-  .demo .conveyor-rail .flow-cursor,
-  .processing .conveyor-rail .flow-cursor {
+  .demo .conveyor-rail .rail-track,
+  .processing .conveyor-rail .rail-track {
     animation: none !important;
   }
 }
