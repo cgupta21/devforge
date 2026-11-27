@@ -77,7 +77,7 @@ $('#app').innerHTML = `
       <div class="security-badge">
         <i></i> <span>100% Client-Side Engine</span>
       </div>
-      <p class="privacy-note">Zero remote telemetry. Data never leaves your browser.</p>
+      <p class="privacy-note">Local tool processing. Tool inputs are processed locally.</p>
     </div>
   </aside>
   <main id="main" tabindex="-1"></main>
@@ -97,7 +97,7 @@ $('#app').innerHTML = `
     <a href="/licenses/">Licenses</a>
   </div>
   <div class="footer-right">
-    <span>100% Client-Side Engine · No Tracking</span>
+    <span>100% Client-Side Engine · No Tracking Cookies</span>
   </div>
 </footer>
 `;
@@ -256,7 +256,7 @@ function home() {
       <span class="meta-separator">/</span>
       <span><b>100%</b> CLIENT-SIDE</span>
       <span class="meta-separator">/</span>
-      <span>ZERO TRACKING</span>
+      <span>NO TRACKING COOKIES</span>
     </div>
   </div>
   ${renderMachineHtml()}

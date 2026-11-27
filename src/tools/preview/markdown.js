@@ -14,7 +14,7 @@ export const markdownPreviewTool = {
   symbol: 'M👁',
   desc: 'Preview and render Markdown to sanitized HTML with table and syntax support.',
   actions: ['Render Markdown'],
-  example: `# DevForge Markdown Engine\n\n**Engineer. Transform. Build.**\n\n### Core Features\n- 100% Client-Side Processing\n- Zero Telemetry\n- Strict Privacy\n\n| Tool | Category | Status |\n| :--- | :--- | :--- |\n| Markdown Preview | Preview | Active |\n| HTML Preview | Preview | Active |\n\n> "Security is not an afterthought, it is built into the forge."\n\n\`\`\`javascript\nconst platform = "DevForge";\nconsole.log(\`Forging \${platform}\`);\n\`\`\``,
+  example: `# DevForge Markdown Engine\n\n**Engineer. Transform. Build.**\n\n### Core Features\n- 100% Client-Side Processing\n- No Tracking Cookies\n- Strict Privacy\n\n| Tool | Category | Status |\n| :--- | :--- | :--- |\n| Markdown Preview | Preview | Active |\n| HTML Preview | Preview | Active |\n\n> "Security is not an afterthought, it is built into the forge."\n\n\`\`\`javascript\nconst platform = "DevForge";\nconsole.log(\`Forging \${platform}\`);\n\`\`\``,
   options: [
     {
       id: 'sanitize',

@@ -46,7 +46,7 @@ export function renderAboutPage() {
       <section class="info-page-section">
         <h2>The Mission</h2>
         <p>Modern developer utilities are too often bloated with advertising, network trackers, and unnecessary cloud roundtrips. Pasting sensitive API keys, SQL queries, private certificates, or proprietary data into unknown remote servers introduces serious security vulnerabilities.</p>
-        <p>DevForge was engineered to eliminate this risk: an all-in-one precision workstation of <strong>100 developer tools</strong> executing 100% locally in your browser with zero remote telemetry.</p>
+        <p>DevForge was engineered to eliminate this risk: an all-in-one precision workstation of <strong>100 developer tools</strong> executing locally in your browser without transmitting developer tool inputs to remote servers.</p>
       </section>
 
       <section class="info-page-section">
@@ -89,7 +89,7 @@ export function renderPrivacyPage() {
       <section class="info-page-section">
         <h2>1. Local-First Processing Guarantee</h2>
         <p>DevForge is fundamentally designed around client-side execution. When you format JSON, generate RSA keys, encrypt data, or decode tokens, the operations take place exclusively in your local browser memory via JavaScript, Web Workers, and the Web Crypto API.</p>
-        <p><strong>Your code, inputs, files, and outputs are never transmitted over the network or saved to remote servers.</strong></p>
+        <p><strong>Developer tool inputs, code, files, and outputs are processed locally in your browser and are not intentionally transmitted to remote servers.</strong></p>
       </section>
 
       <section class="info-page-section">
