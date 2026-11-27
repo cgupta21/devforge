@@ -252,6 +252,48 @@ Sitemap: ${baseUrl}/sitemap.xml
 
 writeFileSync(join(distDir, 'robots.txt'), robotsTxt, 'utf-8');
 
+console.log('[SEO Generator] Generating llms.txt...');
+
+// 9. llms.txt (https://llmstxt.org/)
+const categoriesMap = new Map();
+for (const tool of allToolsMetadata) {
+  if (!categoriesMap.has(tool.category)) {
+    categoriesMap.set(tool.category, []);
+  }
+  categoriesMap.get(tool.category).push(tool);
+}
+
+const toolSections = Array.from(categoriesMap.entries())
+  .map(
+    ([category, tools]) =>
+      `### ${category}\n\n${tools
+        .map((t) => `- [${t.name}](${baseUrl}/tools/${t.id}/): ${t.desc}`)
+        .join('\n')}`,
+  )
+  .join('\n\n');
+
+const llmsTxt = `# DevForge
+
+> All-in-one developer tools — Engineer. Transform. Build.
+
+DevForge is a free, client-side developer workstation providing 100 browser-based utilities for formatting, validation, conversion, cryptography, CSS, networking, and inspection. All developer tool processing executes locally in browser memory via JavaScript ES modules, Web Workers, and the Web Crypto API without transmitting tool inputs, source code, passwords, keys, or files to remote servers. Website-level aggregate traffic and performance metrics may be measured via cookieless Cloudflare Web Analytics.
+
+## Documentation
+
+- [Tool Directory (100 Tools)](${baseUrl}/tools/): Complete catalog of all 100 client-side developer tools.
+- [About DevForge](${baseUrl}/about/): Architecture, local processing model, and visual identity.
+- [Privacy Policy](${baseUrl}/privacy/): Client-side tool processing and Cloudflare Web Analytics disclosure.
+- [Terms of Use](${baseUrl}/terms/): Usage guidelines and output verification notice.
+- [Help & FAQ](${baseUrl}/help/): Keyboard shortcuts (Ctrl+K), offline PWA usage, and documentation.
+- [Third-Party Licenses](${baseUrl}/licenses/): Open-source software licenses and attributions.
+
+## Developer Tools (${allToolsMetadata.length})
+
+${toolSections}
+`;
+
+writeFileSync(join(distDir, 'llms.txt'), llmsTxt, 'utf-8');
+
 console.log(
-  `[SEO Generator] Complete: Successfully generated ${publicRoutes.length} pages, sitemap.xml, and robots.txt.`,
+  `[SEO Generator] Complete: Successfully generated ${publicRoutes.length} pages, sitemap.xml, robots.txt, and llms.txt.`,
 );
