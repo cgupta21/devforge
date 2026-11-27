@@ -226,7 +226,8 @@ src/
 
 ## Security & Privacy Highlights
 
-- **100% Client-Side Processing**: No user data, passwords, keys, or plaintext leave the browser. Zero telemetry or external network calls.
+- **100% Client-Side Tool Processing**: All developer tool processing remains client-side; no user inputs, passwords, keys, files, or plaintext leave the browser.
+- **Optional Website Analytics**: Cloudflare Web Analytics is an optional website-level analytics integration intended for aggregate traffic and page performance measurement without analytics cookies, not developer tool input collection.
 - **Native Web Crypto Architecture**: Standardized, hardware-accelerated cryptographic primitives (`crypto.subtle`) for hashing, HMAC, PBKDF2, AES-GCM, and RSA-PSS.
 - **Timing-Attack Resistance**: HMAC and RSA verification rely on native `crypto.subtle.verify` to prevent timing side-channel attacks.
 - **Authenticated Encryption**: AES-256-GCM coupled with PBKDF2-HMAC-SHA-256 (random 128-bit salt, 96-bit IV, 100,000 iterations) protects confidentiality and detects tampering.

@@ -1,7 +1,7 @@
 /**
  * DevForge Public Informational Content Pages Component
  * High-quality, professional markdown-like views for About, Privacy, Terms, Help, and Licenses.
- * Engineered for clean vertical hierarchy, readable line length, and client-side zero-telemetry guarantee.
+ * Engineered for clean vertical hierarchy, readable line length, and client-side data isolation.
  */
 
 export function renderInfoPageHeader({
@@ -34,7 +34,7 @@ export function renderAboutPage() {
     title: 'About DevForge',
     meta: 'Built for client-side execution, data security, and velocity.',
     intro:
-      'DevForge is an all-in-one developer workstation engineered with 100 specialized utilities. Every computation executes 100% locally within browser memory with zero server roundtrips and zero telemetry.',
+      'DevForge is an all-in-one developer workstation engineered with 100 specialized utilities. Every tool computation executes locally within browser memory without transmitting developer tool inputs to remote servers.',
   });
 
   return `
@@ -104,8 +104,11 @@ export function renderPrivacyPage() {
       </section>
 
       <section class="info-page-section">
-        <h2>3. Network Requests & Analytics</h2>
-        <p>DevForge contains <strong>zero analytics SDKs, zero advertising trackers, and zero telemetry beacons</strong>. All static assets (icons, scripts, fonts) are bundled locally.</p>
+        <h2>3. Website Analytics</h2>
+        <p>DevForge may use Cloudflare Web Analytics to measure aggregate website traffic and page performance. This service is designed to operate without analytics cookies or cross-site visitor profiling.</p>
+        <p>Developer tool processing remains client-side. DevForge does not intentionally transmit developer tool inputs, source code, uploaded files, passwords, cryptographic keys, authentication tokens, or generated outputs to its analytics provider.</p>
+        <p>Cloudflare Web Analytics may process page navigation information, referrer information, and browser performance measurements to help us understand and improve website performance.</p>
+        <p>For additional information, refer to Cloudflare's Privacy Policy: <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener noreferrer">https://www.cloudflare.com/privacypolicy/</a></p>
       </section>
 
       <section class="info-page-section">

@@ -5,7 +5,7 @@ Thank you for your interest in contributing to DevForge! DevForge is an industri
 ## Core Architectural Principles
 
 1. **100% Client-Side Execution:** No user code, input data, passwords, or cryptographic keys may ever be transmitted to external servers.
-2. **Zero Telemetry:** No analytics beacons, tracking cookies, or remote reporting.
+2. **Client-Side Privacy:** Developer tool code must not introduce tracking cookies, remote payload reporting, or tool-level telemetry.
 3. **Decoupled Performance:** New modules must be lazy-loaded on-demand through `src/core/tool-loader.js` and described via `src/core/tool-metadata.js`. Do not add heavy dependencies to the initial bundle.
 4. **Clean Code Style:** All code must conform to Prettier rules (80-character line width, 2-space indentation, single quotes, trailing commas).
 

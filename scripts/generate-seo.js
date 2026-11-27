@@ -8,6 +8,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { allToolsMetadata } from '../src/core/tool-metadata.js';
+import { renderPrivacyPage } from '../src/components/pages/info-pages.js';
 
 const distDir = join(process.cwd(), 'dist');
 if (!existsSync(distDir)) {
@@ -101,7 +102,7 @@ console.log('[SEO Generator] Generating public informational pages...');
 writeHtmlPage(
   '/',
   'DevForge — 100 Free Precision Developer Tools',
-  'DevForge is a precision developer platform with 100 free client-side tools for formatting, validation, conversion, cryptography, and inspection with zero tracking.',
+  'DevForge is a precision developer platform with 100 free client-side tools for formatting, validation, conversion, cryptography, and inspection with local-first privacy.',
   'website',
   {
     '@context': 'https://schema.org',
@@ -130,7 +131,10 @@ writeHtmlPage(
 writeHtmlPage(
   '/privacy/',
   'Privacy Policy — DevForge',
-  'DevForge client-side privacy notice: zero tracking, no remote data transmission, and local-only processing in your browser.',
+  'DevForge privacy policy: client-side developer tool processing and Cloudflare Web Analytics disclosure.',
+  'website',
+  null,
+  renderPrivacyPage(),
 );
 
 // 4. Terms of Use Page
