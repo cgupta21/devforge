@@ -4,3 +4,6 @@ package-lock.json
 public/brand/
 .git/
 .cache/
+
+# Google Search Console ownership verification
+public/google617dd05014786b41.html
