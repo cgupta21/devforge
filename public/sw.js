@@ -5,7 +5,8 @@
  * Strictly NEVER caches user inputs, cryptographic keys, outputs, or form data.
  */
 
-const CACHE_NAME = 'devforge-cache-v1.0.1';
+const CACHE_PREFIX = 'devforge-cache-';
+const CACHE_NAME = `${CACHE_PREFIX}v1.0.1`;
 
 // App shell assets to pre-cache on install
 const PRECACHE_ASSETS = [
@@ -37,7 +38,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) => {
         return Promise.all(
           keys.map((key) => {
-            if (key !== CACHE_NAME) {
+            if (key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME) {
               return caches.delete(key);
             }
           }),
