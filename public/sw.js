@@ -6,7 +6,7 @@
  */
 
 const CACHE_PREFIX = 'devforge-cache-';
-const CACHE_NAME = `${CACHE_PREFIX}v1.0.2`;
+const CACHE_NAME = `${CACHE_PREFIX}v1.0.3`;
 
 // App shell assets to pre-cache on install
 const PRECACHE_ASSETS = [
@@ -26,6 +26,7 @@ self.addEventListener('install', (event) => {
     caches.open(CACHE_NAME).then((cache) => {
       return cache.addAll(PRECACHE_ASSETS).catch((err) => {
         console.warn('[ServiceWorker] Pre-cache warning:', err);
+        throw err;
       });
     }),
   );
@@ -75,12 +76,14 @@ self.addEventListener('fetch', (event) => {
           }
           return networkResponse;
         })
-        .catch(() => {
+        .catch(async () => {
           // If offline and navigating to a page, return cached index.html shell
           if (req.mode === 'navigate') {
-            return caches.match('/index.html') || caches.match('/');
+            const fallback =
+              (await caches.match('/index.html')) || (await caches.match('/'));
+            return fallback || Response.error();
           }
-          return null;
+          return Response.error();
         });
 
       return cachedResponse || fetchPromise;

@@ -2,6 +2,28 @@
 
 All notable changes to the DevForge developer workstation are documented here.
 
+## [1.0.3] - 2026-11-28
+
+### Fixed
+
+- Corrected the documented theme storage key (`df-light`).
+- Corrected service worker offline navigation fallback handling (`await caches.match(...)`).
+- Corrected failed uncached resource response handling (`Response.error()`).
+- Prevented incomplete service worker installation from activating when required precache resources fail.
+
+### Changed
+
+- Refined privacy-related wording (`Local-First Processing` and `local-first, browser-based processing`).
+- Improved open-source license terminology (`open-source licenses` including `MPL-2.0`).
+- Generated complete static informational pages (`/about/`, `/terms/`, `/help/`, `/licenses/`, `/privacy/`) using existing render functions.
+- Updated application and service worker cache versions to `v1.0.3` (`devforge-cache-v1.0.3`).
+
+### Verification
+
+- Verified previous worker and cache preservation during a tested installation failure.
+- Verified installation recovery after restoring the failed resource.
+- Verified preservation of user preferences (`df-light`, `df-favorites`, `df-recent`) and unrelated caches.
+
 ## [1.0.2] - 2026-11-28
 
 ### Accessibility

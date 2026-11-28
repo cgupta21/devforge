@@ -8,7 +8,13 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { allToolsMetadata } from '../src/core/tool-metadata.js';
-import { renderPrivacyPage } from '../src/components/pages/info-pages.js';
+import {
+  renderAboutPage,
+  renderHelpPage,
+  renderLicensesPage,
+  renderPrivacyPage,
+  renderTermsPage,
+} from '../src/components/pages/info-pages.js';
 
 const distDir = join(process.cwd(), 'dist');
 if (!existsSync(distDir)) {
@@ -127,7 +133,7 @@ writeHtmlPage(
   'Learn about DevForge, our industrial design philosophy, privacy-first local architecture, and 100 client-side developer utilities.',
   'website',
   null,
-  '<main><h1>About DevForge</h1><p>Local precision developer suite with 100 browser-based tools.</p><p><a href="/tools/">Explore All 100 Tools</a></p></main>',
+  renderAboutPage(),
 );
 
 // 3. Privacy Policy Page
@@ -147,7 +153,7 @@ writeHtmlPage(
   'Terms of use and license notices for DevForge client-side developer utilities.',
   'website',
   null,
-  '<main><h1>Terms of Use</h1><p>Usage guidelines and output verification notice for DevForge.</p></main>',
+  renderTermsPage(),
 );
 
 // 5. Help & FAQ Page
@@ -157,7 +163,7 @@ writeHtmlPage(
   'Frequently asked questions, shortcuts (Ctrl+K), offline mode usage, and documentation for DevForge developer tools.',
   'website',
   null,
-  '<main><h1>Help &amp; FAQ</h1><p>Keyboard shortcuts (Ctrl+K), offline PWA usage, and documentation.</p></main>',
+  renderHelpPage(),
 );
 
 // 6. Third-Party Licenses Page
@@ -167,7 +173,7 @@ writeHtmlPage(
   'Open-source software licenses, copyright notices, and permissive attributions for DevForge dependencies.',
   'website',
   null,
-  '<main><h1>Third-Party Licenses</h1><p>Open-source software licenses and attributions for DevForge.</p></main>',
+  renderLicensesPage(),
 );
 
 // 7. Tools Directory

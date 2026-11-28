@@ -84,7 +84,7 @@ $('#app').innerHTML = `
 </div>
 <footer>
   <div class="footer-left">
-    <span>DEVFORGE / PRECISION DEVELOPER SUITE v1.0.2</span>
+    <span>DEVFORGE / PRECISION DEVELOPER SUITE v1.0.3</span>
     <span class="footer-dot" aria-hidden="true"></span>
     <span>100 TOOLS ONLINE</span>
   </div>
@@ -246,7 +246,7 @@ function home() {
   <div class="hero-content">
     <div class="eyebrow"><span class="eyebrow-led"></span> THE DEVELOPER WORKSHOP</div>
     <h1>Build better.<br><em>Forge faster.</em></h1>
-    <p>Precision structured data & developer tools. Format, validate, convert, encrypt and inspect your data with 100% private, local processing.</p>
+    <p>Precision structured data & developer tools. Format, validate, convert, encrypt and inspect your data with local-first, browser-based processing.</p>
     <div class="hero-actions">
       <a class="primary" href="#json">Start forging <span>↗</span></a>
       <button class="ghost hero-cmd-btn" id="hero-cmd"><span class="cmd-icon">${icons.search}</span> Quick Search <kbd>Ctrl K</kbd></button>

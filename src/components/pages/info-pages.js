@@ -62,7 +62,7 @@ export function renderAboutPage() {
       <section class="info-page-section">
         <h2>Industrial Visual Identity</h2>
         <p>DevForge takes inspiration from precision metalworking and foundry craft. The anvil and hammer symbolize raw ideas being forged into production-ready software.</p>
-        <p>Version 1.0.2</p>
+        <p>Version 1.0.3</p>
       </section>
     </div>
   </div>
@@ -87,7 +87,7 @@ export function renderPrivacyPage() {
 
     <div class="info-page-content static-content-body">
       <section class="info-page-section">
-        <h2>1. Local-First Processing Guarantee</h2>
+        <h2>1. Local-First Processing</h2>
         <p>DevForge is fundamentally designed around client-side execution. When you format JSON, generate RSA keys, encrypt data, or decode tokens, the operations take place exclusively in your local browser memory via JavaScript, Web Workers, and the Web Crypto API.</p>
         <p><strong>Developer tool inputs, code, files, and outputs are processed locally in your browser and are not intentionally transmitted to remote servers.</strong></p>
       </section>
@@ -96,7 +96,7 @@ export function renderPrivacyPage() {
         <h2>2. What We Store Locally</h2>
         <p>DevForge uses standard browser <code>localStorage</code> solely to remember non-sensitive user preferences:</p>
         <ul>
-          <li><code>df-theme</code>: Light or dark theme choice.</li>
+          <li><code>df-light</code>: Light or dark theme choice.</li>
           <li><code>df-favorites</code>: List of tool IDs you have pinned as favorites.</li>
           <li><code>df-recent</code>: List of up to 16 recently visited tool IDs.</li>
         </ul>
@@ -126,7 +126,7 @@ export function renderTermsPage() {
     breadcrumb: 'Terms of Use',
     eyebrow: 'LEGAL INFORMATION',
     title: 'Terms of Use',
-    meta: 'Version 1.0.2 · Draft for Owner Review',
+    meta: 'Version 1.0.3 · Draft for Owner Review',
     intro:
       'Terms of use, output verification guidelines, and license disclosures for the DevForge developer workstation.',
   });
@@ -150,7 +150,7 @@ export function renderTermsPage() {
 
       <section class="info-page-section">
         <h2>3. Third-Party Licenses</h2>
-        <p>DevForge incorporates open-source libraries under permissive licenses (MIT, ISC, Apache 2.0, BSD). Complete attribution notices and copyright disclosures are available in the <a href="/licenses/" class="info-page-bc-link">Third-Party Software & Licenses</a> documentation.</p>
+        <p>DevForge incorporates open-source libraries under open-source licenses (MIT, ISC, Apache 2.0, BSD, MPL-2.0). Complete attribution notices and copyright disclosures are available in the <a href="/licenses/" class="info-page-bc-link">Third-Party Software & Licenses</a> documentation.</p>
       </section>
     </div>
   </div>
