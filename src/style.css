@@ -1266,16 +1266,16 @@ p {
 }
 .workspace-title {
   display: grid;
-  grid-template-columns: 1fr 340px;
-  gap: 24px;
+  grid-template-columns: minmax(0, 1.05fr) minmax(420px, 532px);
+  gap: 28px;
   align-items: center;
-  margin: 16px 0 24px;
+  margin: 12px 0 20px;
 }
 .workspace-title h1 {
-  font-size: 38px;
+  font-size: 36px;
   font-weight: 700;
-  letter-spacing: -1.2px;
-  margin: 8px 0;
+  letter-spacing: -1.1px;
+  margin: 6px 0;
   color: var(--text-bright);
 }
 .workspace-title p {

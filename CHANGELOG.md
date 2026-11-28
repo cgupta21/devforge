@@ -2,6 +2,19 @@
 
 All notable changes to the DevForge developer workstation are documented here.
 
+## [1.0.4] - 2026-11-28
+
+### Fixed
+
+- Corrected the shared developer workspace layout across all 100 tools.
+- Restored wide, homepage-style forging machine proportions.
+- Improved input/output stream readability and stage label alignment.
+- Preserved the existing homepage design and operation-specific animations.
+
+### Changed
+
+- Updated application version and service worker cache to `1.0.4`.
+
 ## [1.0.3] - 2026-11-28
 
 ### Fixed
