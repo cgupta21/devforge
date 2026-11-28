@@ -88,8 +88,8 @@ function writeHtmlPage(
   // If initial content provided, place inside #app for SEO crawlers before JS hydration
   if (initialContent) {
     html = html.replace(
-      '<div id="app"></div>',
-      `<div id="app"><noscript>${initialContent}</noscript></div>`,
+      /<div id="app">[\s\S]*?<\/div>/,
+      `<div id="app">${initialContent}</div>`,
     );
   }
 
@@ -102,7 +102,7 @@ console.log('[SEO Generator] Generating public informational pages...');
 writeHtmlPage(
   '/',
   'DevForge — 100 Free Precision Developer Tools',
-  'DevForge is a precision developer platform with 100 free client-side tools for formatting, validation, conversion, cryptography, and inspection with local-first privacy.',
+  'DevForge offers 100 free, browser-based developer tools for JSON, Base64, formatting, encoding, cryptography, and more. No signup or installation required.',
   'website',
   {
     '@context': 'https://schema.org',
@@ -125,6 +125,9 @@ writeHtmlPage(
   '/about/',
   'About DevForge — Local Precision Developer Suite',
   'Learn about DevForge, our industrial design philosophy, privacy-first local architecture, and 100 client-side developer utilities.',
+  'website',
+  null,
+  '<main><h1>About DevForge</h1><p>Local precision developer suite with 100 browser-based tools.</p><p><a href="/tools/">Explore All 100 Tools</a></p></main>',
 );
 
 // 3. Privacy Policy Page
@@ -142,6 +145,9 @@ writeHtmlPage(
   '/terms/',
   'Terms of Use — DevForge',
   'Terms of use and license notices for DevForge client-side developer utilities.',
+  'website',
+  null,
+  '<main><h1>Terms of Use</h1><p>Usage guidelines and output verification notice for DevForge.</p></main>',
 );
 
 // 5. Help & FAQ Page
@@ -149,6 +155,9 @@ writeHtmlPage(
   '/help/',
   'Help & FAQ — DevForge Documentation',
   'Frequently asked questions, shortcuts (Ctrl+K), offline mode usage, and documentation for DevForge developer tools.',
+  'website',
+  null,
+  '<main><h1>Help &amp; FAQ</h1><p>Keyboard shortcuts (Ctrl+K), offline PWA usage, and documentation.</p></main>',
 );
 
 // 6. Third-Party Licenses Page
@@ -156,6 +165,9 @@ writeHtmlPage(
   '/licenses/',
   'Third-Party Software & Licenses — DevForge',
   'Open-source software licenses, copyright notices, and permissive attributions for DevForge dependencies.',
+  'website',
+  null,
+  '<main><h1>Third-Party Licenses</h1><p>Open-source software licenses and attributions for DevForge.</p></main>',
 );
 
 // 7. Tools Directory
@@ -163,6 +175,9 @@ writeHtmlPage(
   '/tools/',
   'Developer Tool Directory (100 Tools) — DevForge',
   'Browse the complete catalog of 100 precision developer tools across JSON, YAML, Cryptography, Formatting, Networking, and CSS.',
+  'website',
+  null,
+  '<main><h1>Developer Tool Directory (100 Tools)</h1><p>Browse all 100 browser-based developer tools in DevForge.</p></main>',
 );
 
 console.log('[SEO Generator] Generating static pages for all 100 tools...');
@@ -170,7 +185,8 @@ console.log('[SEO Generator] Generating static pages for all 100 tools...');
 // Generate individual tool static pages
 for (const tool of allToolsMetadata) {
   const toolTitle = `${tool.name} — DevForge`;
-  const toolDesc = `${tool.desc} 100% client-side ${tool.category} developer tool. No data leaves your machine.`;
+  const candidateDesc = `${tool.desc} Browser-based ${tool.category} developer tool.`;
+  const toolDesc = candidateDesc.length <= 160 ? candidateDesc : tool.desc;
 
   const structuredData = {
     '@context': 'https://schema.org',
