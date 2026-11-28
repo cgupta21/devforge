@@ -62,7 +62,7 @@ export function renderAboutPage() {
       <section class="info-page-section">
         <h2>Industrial Visual Identity</h2>
         <p>DevForge takes inspiration from precision metalworking and foundry craft. The anvil and hammer symbolize raw ideas being forged into production-ready software.</p>
-        <p>Version 1.0.1</p>
+        <p>Version 1.0.2</p>
       </section>
     </div>
   </div>
@@ -126,7 +126,7 @@ export function renderTermsPage() {
     breadcrumb: 'Terms of Use',
     eyebrow: 'LEGAL INFORMATION',
     title: 'Terms of Use',
-    meta: 'Version 1.0.1 · Draft for Owner Review',
+    meta: 'Version 1.0.2 · Draft for Owner Review',
     intro:
       'Terms of use, output verification guidelines, and license disclosures for the DevForge developer workstation.',
   });

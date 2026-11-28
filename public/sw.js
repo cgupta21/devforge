@@ -6,7 +6,7 @@
  */
 
 const CACHE_PREFIX = 'devforge-cache-';
-const CACHE_NAME = `${CACHE_PREFIX}v1.0.1`;
+const CACHE_NAME = `${CACHE_PREFIX}v1.0.2`;
 
 // App shell assets to pre-cache on install
 const PRECACHE_ASSETS = [

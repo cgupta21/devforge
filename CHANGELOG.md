@@ -2,6 +2,61 @@
 
 All notable changes to the DevForge developer workstation are documented here.
 
+## [1.0.2] - 2026-11-28
+
+### Accessibility
+
+- Improved text and placeholder contrast.
+- Improved interactive touch targets.
+- Improved keyboard focus and screen reader accessibility.
+- Replaced problematic decorative text markup with appropriate visual elements.
+
+### Performance
+
+- Optimized forge piston and conveyor animations using compositor-friendly transforms.
+- Reduced animation-related layout recalculation.
+- Preserved reduced-motion support.
+- Improved static asset caching.
+- Enabled long-lived immutable caching for content-hashed assets.
+
+### SEO and AI Discoverability
+
+- Added build-generated `llms.txt`.
+- Preserved 100 canonical developer tool links.
+- Added meaningful static `<h1>` headings to previously affected pages.
+- Improved homepage and tool meta descriptions.
+- Resolved the two reported Bing homepage SEO/GEO issues in Live URL inspection.
+- Preserved sitemap and canonical URL integrity.
+
+### Routing
+
+- Added a branded custom 404 page.
+- Corrected missing-resource HTTP status handling on Cloudflare Pages.
+- Preserved valid canonical routes.
+- Verified missing resources use `Cache-Control: no-store`.
+
+### Security
+
+- Removed `'unsafe-inline'` from `script-src`.
+- Restricted HTML preview iframe to an empty sandbox (`sandbox=""`).
+- Added `frame-ancestors 'self'`.
+- Added `form-action 'none'`.
+- Added `Strict-Transport-Security: max-age=31536000`.
+- Preserved existing browser security headers and Cloudflare Analytics compatibility.
+
+### PWA Reliability
+
+- Restricted service worker cache cleanup to obsolete DevForge-owned caches.
+- Preserved unrelated origin caches.
+- Preserved theme, favorites and recent tool preferences during tested upgrades.
+- Updated the release cache version to `v1.0.2`.
+
+### Development and Testing
+
+- Strengthened sandbox security regression assertions.
+- Added repository-level LF line-ending configuration for cross-platform consistency.
+- Verified representative functionality in Chromium, Firefox and WebKit.
+
 ## [1.0.1] - 2026-11-28
 
 ### Added
