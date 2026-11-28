@@ -212,13 +212,23 @@ async function runSmokeTests() {
     );
     await page.click('button.run');
     await page.waitForSelector('iframe.preview-sandbox-iframe');
-    const iframeSandbox = await page.$eval(
+    const sandboxCheck = await page.$eval(
       'iframe.preview-sandbox-iframe',
-      (el) => el.getAttribute('sandbox'),
+      (el) => ({
+        hasAttr: el.hasAttribute('sandbox'),
+        value: el.getAttribute('sandbox'),
+        docNull: el.contentDocument === null,
+      }),
     );
+    const previewFrame = page.frameLocator('iframe.preview-sandbox-iframe');
+    const previewHeading = await previewFrame.locator('h2').textContent();
     results.push({
       name: 'Sandboxed HTML Preview (Opaque Sandbox)',
-      passed: iframeSandbox === 'allow-same-origin',
+      passed:
+        sandboxCheck.hasAttr &&
+        sandboxCheck.value === '' &&
+        sandboxCheck.docNull &&
+        previewHeading === 'DevForge Sandbox Test',
     });
 
     // 14. WCAG Contrast Checker

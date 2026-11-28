@@ -980,7 +980,7 @@ ${viewTabsHtml}
             interactiveContainer.innerHTML = `<div class="rendered-markdown-body">${result}</div>`;
             interactiveContainer.style.display = 'block';
           } else if (t.id === 'html-preview') {
-            interactiveContainer.innerHTML = `<iframe sandbox="allow-same-origin" class="preview-sandbox-iframe" srcdoc="${result.replace(/"/g, '&quot;')}"></iframe>`;
+            interactiveContainer.innerHTML = `<iframe sandbox="" class="preview-sandbox-iframe" srcdoc="${result.replace(/"/g, '&quot;')}"></iframe>`;
             interactiveContainer.style.display = 'block';
           }
         }
