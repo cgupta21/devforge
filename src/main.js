@@ -189,13 +189,180 @@ const NETWORKING_STRUCTURED_TOOL_IDS = new Set([
 const isNetworkingTool = (id) => NETWORKING_TOOL_IDS.has(id);
 const hasNetworkingSummary = (id) => NETWORKING_STRUCTURED_TOOL_IDS.has(id);
 
-function networkingValueText(value) {
+// Conversion engines define more options than the public metadata exposes.
+// Mirror their real contracts here so the shared workspace can reach every
+// supported delimiter, typing, indentation, XML and base option.
+const CONVERSION_TOOL_IDS = new Set([
+  'json-to-csv',
+  'csv-to-json',
+  'json-to-yaml',
+  'yaml-to-json',
+  'json-to-xml',
+  'xml-to-json',
+  'number-base',
+]);
+const CONVERSION_ACTION_MAP = {
+  'json-to-csv': { 'Convert to CSV': 'Convert' },
+  'csv-to-json': { 'Convert to JSON': 'Convert' },
+  'json-to-yaml': { 'Convert to YAML': 'Convert' },
+  'yaml-to-json': { 'Convert to JSON': 'Convert' },
+  'json-to-xml': { 'Convert to XML': 'Convert' },
+  'xml-to-json': { 'Convert to JSON': 'Convert' },
+  'number-base': { 'Convert Base': 'Convert' },
+};
+const CONVERSION_OPTIONS = {
+  'json-to-csv': [
+    {
+      id: 'delimiter',
+      label: 'Delimiter',
+      type: 'select',
+      choices: [',', ';', 'Tab', '|'],
+      default: ',',
+    },
+    {
+      id: 'sanitize',
+      label: 'Prevent Formula Injection',
+      type: 'checkbox',
+      default: true,
+      hint: "Prepends ' to cells starting with =, +, -, @ to prevent spreadsheet command execution.",
+    },
+    {
+      id: 'flatten',
+      label: 'Flatten Nested Objects',
+      type: 'checkbox',
+      default: true,
+    },
+  ],
+  'csv-to-json': [
+    {
+      id: 'dynamicTyping',
+      label: 'Auto-convert numbers & booleans',
+      type: 'checkbox',
+      default: false,
+      hint: 'Disabled by default to preserve leading zeros (e.g. "007") and numeric precision.',
+    },
+    {
+      id: 'header',
+      label: 'First row is header',
+      type: 'checkbox',
+      default: true,
+    },
+    {
+      id: 'delimiter',
+      label: 'Delimiter',
+      type: 'select',
+      choices: ['Auto', ',', ';', 'Tab', '|'],
+      default: 'Auto',
+    },
+  ],
+  'json-to-yaml': [
+    {
+      id: 'indent',
+      label: 'Indent',
+      type: 'select',
+      choices: ['2', '4'],
+      default: '2',
+    },
+  ],
+  'yaml-to-json': [
+    {
+      id: 'indent',
+      label: 'Indent',
+      type: 'select',
+      choices: ['2', '4', 'Compact'],
+      default: '2',
+    },
+  ],
+  'json-to-xml': [
+    {
+      id: 'rootElement',
+      label: 'Root Element',
+      type: 'text',
+      default: 'root',
+    },
+    {
+      id: 'declaration',
+      label: 'Include XML Declaration',
+      type: 'checkbox',
+      default: true,
+    },
+    {
+      id: 'indent',
+      label: 'Indent',
+      type: 'select',
+      choices: ['2', '4', 'Compact'],
+      default: '2',
+    },
+  ],
+  'xml-to-json': [
+    {
+      id: 'preserveAttributes',
+      label: 'Preserve Attributes (prefix @_)',
+      type: 'checkbox',
+      default: true,
+    },
+    {
+      id: 'indent',
+      label: 'Indent',
+      type: 'select',
+      choices: ['2', '4', 'Compact'],
+      default: '2',
+    },
+  ],
+  'number-base': [
+    {
+      id: 'fromBase',
+      label: 'From Base',
+      type: 'select',
+      choices: [
+        '10 (Decimal)',
+        '2 (Binary)',
+        '8 (Octal)',
+        '16 (Hexadecimal)',
+        '36',
+      ],
+      default: '10 (Decimal)',
+    },
+    {
+      id: 'toBase',
+      label: 'To Base',
+      type: 'select',
+      choices: [
+        '2 (Binary)',
+        '8 (Octal)',
+        '10 (Decimal)',
+        '16 (Hexadecimal)',
+        '36',
+      ],
+      default: '16 (Hexadecimal)',
+    },
+    {
+      id: 'uppercase',
+      label: 'Uppercase Hex / Digits',
+      type: 'checkbox',
+      default: true,
+    },
+  ],
+};
+const CONVERSION_STRUCTURED_TOOL_IDS = new Set([
+  'csv-to-json',
+  'yaml-to-json',
+  'xml-to-json',
+  'number-base',
+]);
+const isConversionTool = (id) => CONVERSION_TOOL_IDS.has(id);
+const hasConversionSummary = (id) => CONVERSION_STRUCTURED_TOOL_IDS.has(id);
+const conversionOptions = (id) => CONVERSION_OPTIONS[id] || [];
+const conversionAction = (id, action) =>
+  CONVERSION_ACTION_MAP[id]?.[action] || action;
+
+function structuredValueText(value) {
   if (value === null || value === undefined) return '(none)';
   if (typeof value === 'object') return JSON.stringify(value, null, 2);
   return String(value);
 }
 
-function renderNetworkingSummary(container, resultText) {
+function renderStructuredSummary(container, resultText) {
   container.innerHTML = '';
   if (!resultText || !resultText.trim()) return false;
 
@@ -221,7 +388,7 @@ function renderNetworkingSummary(container, resultText) {
     button.title = `Copy ${label}`;
     button.setAttribute('aria-label', `Copy ${label}`);
     button.onclick = async () => {
-      const copied = await copyToClipboard(networkingValueText(value));
+      const copied = await copyToClipboard(structuredValueText(value));
       status(
         copied
           ? `Copied ${label}.`
@@ -267,7 +434,7 @@ function renderNetworkingSummary(container, resultText) {
       const tr = document.createElement('tr');
       for (const key of keys) {
         const td = document.createElement('td');
-        td.textContent = networkingValueText(row?.[key]);
+        td.textContent = structuredValueText(row?.[key]);
         tr.appendChild(td);
       }
       const actionCell = document.createElement('td');
@@ -295,7 +462,7 @@ function renderNetworkingSummary(container, resultText) {
       label.textContent = key.replace(/([A-Z])/g, ' $1');
       const text = document.createElement('span');
       text.className = 'net-summary-value';
-      text.textContent = networkingValueText(value);
+      text.textContent = structuredValueText(value);
       item.append(label, text);
       addCopyButton(item, value, key);
       grid.appendChild(item);
@@ -304,7 +471,7 @@ function renderNetworkingSummary(container, resultText) {
   } else {
     const text = document.createElement('p');
     text.className = 'net-summary-value';
-    text.textContent = networkingValueText(data);
+    text.textContent = structuredValueText(data);
     summary.appendChild(text);
   }
 
@@ -903,7 +1070,9 @@ function openTool(t) {
   } else if (!usesDedicatedWorkspace) {
     const optionDefs = isEncodingTool(t.id)
       ? encodingOptions(t.id)
-      : t.options || [];
+      : isConversionTool(t.id)
+        ? conversionOptions(t.id)
+        : t.options || [];
     if (optionDefs.length > 0) {
       optionsHtml =
         `<div class="toolbar-options">` +
@@ -1015,8 +1184,8 @@ ${
     <button id="example" class="ghost" title="Load sample input for this tool">Example</button>
     <label class="ghost file" title="Upload local file"><span class="btn-icon">${icons.upload}</span> Import<input id="file" type="file" hidden></label>
     <button id="clear" class="ghost" title="Clear inputs and outputs"><span class="btn-icon">${icons.clear}</span> Clear</button>
-    ${isEncodingTool(t.id) ? '<button id="swap" class="ghost" title="Swap input and output values">⇄ Swap</button>' : ''}
-    ${isJsonTool(t.id) || isEncodingTool(t.id) || isNetworkingTool(t.id) ? '<button id="reset" class="ghost" title="Restore default options and clear results">Reset</button>' : ''}
+    ${isEncodingTool(t.id) ? '<button id="swap" class="ghost" title="Swap input and output values">⇄ Swap</button>' : t.id === 'number-base' ? '<button id="swap" class="ghost" title="Swap source and destination bases">⇄ Swap Bases</button>' : ''}
+    ${isJsonTool(t.id) || isEncodingTool(t.id) || isNetworkingTool(t.id) || isConversionTool(t.id) ? '<button id="reset" class="ghost" title="Restore default options and clear results">Reset</button>' : ''}
   </div>
 </div>`
 }
@@ -1110,7 +1279,10 @@ ${
   const interactiveContainer = $('#interactive-container');
   const editorsArea = $('#editors-area');
   const usesStaleProtection =
-    isJsonTool(t.id) || isEncodingTool(t.id) || isNetworkingTool(t.id);
+    isJsonTool(t.id) ||
+    isEncodingTool(t.id) ||
+    isNetworkingTool(t.id) ||
+    isConversionTool(t.id);
 
   function clearWorkspaceResult(
     message = 'Ready.',
@@ -1314,10 +1486,16 @@ ${
         const sortKeysEl = $('#opt-sortKeys');
         if (indentEl) indentEl.value = '2';
         if (sortKeysEl) sortKeysEl.checked = false;
-      } else if (isEncodingTool(t.id) || isNetworkingTool(t.id)) {
+      } else if (
+        isEncodingTool(t.id) ||
+        isNetworkingTool(t.id) ||
+        isConversionTool(t.id)
+      ) {
         const defaults = isEncodingTool(t.id)
           ? encodingOptions(t.id)
-          : t.options || [];
+          : isConversionTool(t.id)
+            ? conversionOptions(t.id)
+            : t.options || [];
         for (const opt of defaults) {
           const el = $(`#opt-${opt.id}`);
           if (!el) continue;
@@ -1336,6 +1514,17 @@ ${
   if (swapButton) {
     swapButton.onclick = () => {
       stop();
+      if (t.id === 'number-base') {
+        const fromEl = $('#opt-fromBase');
+        const toEl = $('#opt-toBase');
+        if (fromEl && toEl) {
+          const previousFrom = fromEl.value;
+          fromEl.value = toEl.value;
+          toEl.value = previousFrom;
+        }
+        clearWorkspaceResult('Bases swapped. Run the tool again.');
+        return;
+      }
       const previousInput = input.value;
       input.value = output.value;
       output.value = previousInput;
@@ -1379,7 +1568,9 @@ ${
 
     if (
       t.id === 'json' ||
-      (t.id.startsWith('json-') && t.id !== 'json-to-ts') ||
+      (t.id.startsWith('json-') &&
+        t.id !== 'json-to-ts' &&
+        !isConversionTool(t.id)) ||
       t.id === 'jsonpath' ||
       t.id === 'yaml-to-json' ||
       t.id === 'csv-to-json' ||
@@ -1452,7 +1643,9 @@ ${
         ? JSON_ACTION_MAP[action] || action
         : isEncodingTool(t.id)
           ? encodingAction(t.id, action)
-          : action;
+          : isConversionTool(t.id)
+            ? conversionAction(t.id, action)
+            : action;
       const opInfo = getOpInfo(t.id, engineAction);
       status('Processing locally…', 'processing', opInfo.type, opInfo);
 
@@ -1470,7 +1663,9 @@ ${
       const opts = {};
       const optionDefs = isEncodingTool(t.id)
         ? encodingOptions(t.id)
-        : t.options || [];
+        : isConversionTool(t.id)
+          ? conversionOptions(t.id)
+          : t.options || [];
       for (const opt of optionDefs) {
         const el = $(`#opt-${opt.id}`);
         if (el) {
@@ -1554,8 +1749,11 @@ ${
           } else if (t.id === 'html-preview') {
             interactiveContainer.innerHTML = `<iframe sandbox="" class="preview-sandbox-iframe" srcdoc="${result.replace(/"/g, '&quot;')}"></iframe>`;
             interactiveContainer.style.display = 'block';
-          } else if (isNetworkingTool(t.id) && hasNetworkingSummary(t.id)) {
-            const hasSummary = renderNetworkingSummary(
+          } else if (
+            (isNetworkingTool(t.id) && hasNetworkingSummary(t.id)) ||
+            (isConversionTool(t.id) && hasConversionSummary(t.id))
+          ) {
+            const hasSummary = renderStructuredSummary(
               interactiveContainer,
               result,
             );

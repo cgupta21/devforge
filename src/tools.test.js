@@ -180,6 +180,21 @@ test('Tool 9: JSON to CSV (valid, invalid, formula injection check)', () => {
   assert.throws(() => run('json-to-csv', '""'));
 });
 
+test('Data Conversion repair: JSON to CSV keeps nested values without flattening', () => {
+  const input = JSON.stringify([
+    { id: '01', user: { name: 'Müller' }, tags: ['a', 'b'] },
+  ]);
+  const csv = run('json-to-csv', input, 'Convert', {
+    flatten: false,
+    sanitize: false,
+  });
+  assert.equal(
+    csv,
+    'id,user,tags\r\n01,"{""name"":""Müller""}","[""a"",""b""]"',
+  );
+  assert.doesNotMatch(csv, /\[object Object\]/);
+});
+
 test('Tool 10: CSV to JSON (valid, invalid, leading zero preservation)', () => {
   const json = JSON.parse(run('csv-to-json', 'id,code\n1,"007"'));
   assert.equal(json[0].code, '007');
