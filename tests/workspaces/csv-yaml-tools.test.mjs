@@ -291,6 +291,30 @@ test('CSV Viewer renders RFC 4180-style tables with delimiter, search, formula-s
     'name',
   ]);
 
+  // A UTF-8 BOM is stripped before parsing; pipe delimiters and trailing
+  // empty cells are preserved without splitting rows on characters.
+  const bomPipeInput = '\uFEFFCode|Label|Note\r\n007|Zoë|\r\n';
+  const expectedBomPipe = JSON.stringify(
+    {
+      totalRows: 1,
+      columns: ['Code', 'Label', 'Note'],
+      preview: [{ Code: '007', Label: 'Zoë', Note: '' }],
+    },
+    null,
+    2,
+  );
+  expect(
+    await runTool(page, 'View Table', bomPipeInput, { delimiter: '|' }),
+  ).toBe(expectedBomPipe);
+  expect(await page.locator('#dt-head th').allTextContents()).toEqual([
+    'Code',
+    'Label',
+    'Note',
+  ]);
+  expect(
+    await page.locator('#dt-body tr:first-child td').allTextContents(),
+  ).toEqual(['007', 'Zoë', '']);
+
   // Spreadsheet triggers stay inert in the DOM. The filtered export is raw,
   // not spreadsheet-sanitized, and that behavior is asserted explicitly.
   const formulaInput = [
@@ -479,6 +503,14 @@ service:
   expect(await runTool(page, 'Format YAML', explicitTag, { indent: '2' })).toBe(
     explicitTag,
   );
+
+  const emptyStructures = 'emptyMap: {}\nemptySeq: []\n';
+  expect(
+    await runTool(page, 'Format YAML', emptyStructures, { indent: '2' }),
+  ).toBe(emptyStructures);
+  expect(
+    await runTool(page, 'Validate YAML', emptyStructures, { indent: '2' }),
+  ).toBe('Valid YAML document.');
 
   // A bounded 101-alias document is serialized as aliases, never expanded.
   const aliasInput =
