@@ -1,0 +1,124 @@
+/**
+ * JSON Workspace Browser Tests
+ *
+ * Each test drives the built application in a real browser and compares the
+ * visible output with an independently derived expected value. Expected values
+ * are built with the standard JSON implementation in Node or with hand-written
+ * assertions, never with the tool implementation under test.
+ */
+
+import { before, test } from 'node:test';
+import { readFile } from 'node:fs/promises';
+import { expect } from '@playwright/test';
+import {
+  openWorkspace,
+  startWorkspaceBrowser,
+  verifyWorkspaceLayouts,
+} from './browser.mjs';
+
+const browserName = process.env.DEVFORGE_TEST_BROWSER || 'chromium';
+let session;
+
+before(async (test) => {
+  session = await startWorkspaceBrowser(test, browserName, {
+    origin: process.env.DEVFORGE_WORKSPACE_ORIGIN,
+  });
+});
+
+function sortedDeep(value) {
+  if (Array.isArray(value)) return value.map(sortedDeep);
+  if (value !== null && typeof value === 'object') {
+    const result = {};
+    for (const key of Object.keys(value).sort()) {
+      result[key] = sortedDeep(value[key]);
+    }
+    return result;
+  }
+  return value;
+}
+
+async function expectClipboard(context, page, expected) {
+  if (browserName !== 'chromium') return;
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const normalize = (value) => value.replace(/\r\n/g, '\n');
+  expect(
+    normalize(await page.evaluate(() => navigator.clipboard.readText())),
+  ).toBe(normalize(expected));
+}
+
+test('json formats nested Unicode JSON with indentation and key sorting', async (t) => {
+  const { page, context, errors } = await openWorkspace(t, session, 'json');
+  const input = page.locator('#input');
+  const output = page.locator('#output');
+  const status = page.locator('#status');
+  const indent = page.locator('#opt-indent');
+  const sortKeys = page.locator('#opt-sortKeys');
+
+  const source = {
+    zeta: '安全 "quoted" \\ backslash\nline',
+    nested: { number: 9007199254740991, nil: null, ok: true },
+    list: [3, 1, 2],
+  };
+  await input.fill(JSON.stringify(source));
+  await page.locator('button.run[data-action="Format JSON"]').click();
+  await expect(output).toHaveValue(JSON.stringify(source, null, 2));
+  await expect(status).toContainText('Completed');
+
+  await indent.selectOption('4');
+  await page.locator('button.run[data-action="Format JSON"]').click();
+  await expect(output).toHaveValue(JSON.stringify(source, null, 4));
+
+  await indent.selectOption('Tab');
+  await expect(sortKeys).toBeChecked({ checked: false });
+  await sortKeys.check();
+  await page.locator('button.run[data-action="Format JSON"]').click();
+  await expect(output).toHaveValue(
+    JSON.stringify(sortedDeep(source), null, '\t'),
+  );
+
+  await page.locator('#copy').click();
+  await expect(status).toContainText('Copied to clipboard');
+  await expectClipboard(context, page, await output.inputValue());
+
+  const pending = page.waitForEvent('download');
+  await page.locator('#download').click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toBe('json-export.json');
+  expect(await readFile(await download.path(), 'utf8')).toBe(
+    await output.inputValue(),
+  );
+
+  await input.fill('{"broken":1,}');
+  await page.locator('button.run[data-action="Format JSON"]').click();
+  await expect(status).toContainText('Error:');
+  expect(await output.inputValue()).toBe('');
+
+  await indent.selectOption('2');
+  await input.fill(JSON.stringify({ recovered: true }));
+  await page.locator('button.run[data-action="Format JSON"]').click();
+  await expect(output).toHaveValue('{\n  "recovered": true\n}');
+
+  await page.locator('#clear').click();
+  expect(await input.inputValue()).toBe('');
+  expect(await output.inputValue()).toBe('');
+
+  await expect(page.locator('#reset')).toHaveCount(1);
+  await page.locator('#reset').click();
+  expect(await indent.inputValue()).toBe('2');
+  expect(await sortKeys.isChecked()).toBe(false);
+  expect(await output.inputValue()).toBe('');
+
+  const unsafe = '{"__proto__":{"polluted":true},"constructor":"safe"}';
+  await indent.selectOption('Tab');
+  await input.fill(unsafe);
+  await sortKeys.check();
+  await page.locator('button.run[data-action="Format JSON"]').click();
+  await expect(output).toHaveValue(
+    JSON.stringify(JSON.parse(unsafe), null, '\t'),
+  );
+  expect(await page.evaluate(() => Object.prototype.polluted)).toBeUndefined();
+  expect(await page.evaluate(() => ({}).constructor === Object)).toBe(true);
+
+  await verifyWorkspaceLayouts(page, 'json', browserName);
+  expect(errors).toEqual([]);
+});

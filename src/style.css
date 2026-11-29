@@ -1601,6 +1601,10 @@ footer {
   .header-right {
     gap: 6px;
   }
+  .toolbar-secondary {
+    margin-left: 0;
+    flex-wrap: wrap;
+  }
   .machine-top,
   .machine-foot {
     font-size: 8px;

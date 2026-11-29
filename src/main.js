@@ -4,6 +4,7 @@ import {
   getCategories,
 } from './core/tool-metadata.js';
 import { storageRead, storageSave } from './core/storage.js';
+import { checkInputLimits, escapeHtml } from './core/validation.js';
 import { renderMachineHtml, updateMachineState } from './components/machine.js';
 import { renderTreeViewer } from './components/tree-viewer.js';
 import { renderDataTable } from './components/data-table.js';
@@ -22,6 +23,28 @@ import {
   downloadFile,
 } from './core/file-utils.js';
 import { icons, getCategorySvg, getToolIcon } from './components/icons.js';
+
+const JSON_TOOL_IDS = new Set([
+  'json',
+  'json-validator',
+  'json-minifier',
+  'json-tree',
+  'json-diff',
+  'jsonpath',
+  'json-schema',
+  'json-to-ts',
+]);
+const JSON_ACTION_MAP = {
+  'Format JSON': 'Format',
+  'Minify JSON': 'Minify',
+  'Validate JSON': 'Validate',
+  'Inspect Tree': 'Inspect',
+  'Compare JSON': 'Compare',
+  'Evaluate Query': 'Query',
+  'Validate Schema': 'Validate',
+  'Generate Types': 'Generate',
+};
+const isJsonTool = (id) => JSON_TOOL_IDS.has(id);
 
 document.addEventListener('visibilitychange', () => {
   document.documentElement.classList.toggle('page-hidden', document.hidden);
@@ -565,7 +588,11 @@ function openTool(t) {
       'contrast-checker',
     ].includes(t.id);
 
-  const actionButtons = t.actions
+  const visibleActions =
+    t.id === 'json'
+      ? ['Format JSON', 'Minify JSON', 'Validate JSON']
+      : t.actions;
+  const actionButtons = visibleActions
     .map(
       (a) =>
         `<button class="primary run" data-action="${a}"><span class="btn-spark">${icons.spark}</span> ${a}</button>`,
@@ -573,7 +600,39 @@ function openTool(t) {
     .join('');
 
   let optionsHtml = '';
-  if (!usesDedicatedWorkspace && t.options && t.options.length > 0) {
+  if (isJsonTool(t.id)) {
+    if (t.id === 'json') {
+      optionsHtml = `
+        <div class="toolbar-options">
+          <label class="opt-select-label">Indentation
+            <select id="opt-indent">
+              <option value="2" selected>2</option>
+              <option value="4">4</option>
+              <option value="Tab">Tab</option>
+            </select>
+          </label>
+          <label class="opt-checkbox"><input type="checkbox" id="opt-sortKeys"> Sort Keys</label>
+        </div>
+      `;
+    } else if (t.id === 'jsonpath') {
+      const pathOption = t.options.find((opt) => opt.id === 'path');
+      optionsHtml = `
+        <div class="toolbar-options">
+          <label class="opt-text-label">${escapeHtml(pathOption?.label || 'JSONPath Expression')}
+            <input type="text" id="opt-path" class="opt-input-text" value="${escapeHtml(pathOption?.default || '$..*')}" aria-label="JSONPath expression" spellcheck="false">
+          </label>
+        </div>
+      `;
+    } else if (t.id === 'json-to-ts') {
+      optionsHtml = `
+        <div class="toolbar-options">
+          <label class="opt-text-label">Root Interface Name
+            <input type="text" id="opt-rootName" class="opt-input-text" value="RootObject" aria-label="Root interface name" spellcheck="false">
+          </label>
+        </div>
+      `;
+    }
+  } else if (!usesDedicatedWorkspace && t.options && t.options.length > 0) {
     optionsHtml =
       `<div class="toolbar-options">` +
       t.options
@@ -597,13 +656,6 @@ function openTool(t) {
         })
         .join('') +
       `</div>`;
-  } else if (t.id === 'json') {
-    optionsHtml = `
-      <div class="toolbar-options">
-        <label>Indent <select id="opt-indent"><option>2</option><option>4</option><option>Tab</option></select></label>
-        <label class="opt-checkbox"><input type="checkbox" id="opt-sortKeys"> Sort Keys</label>
-      </div>
-    `;
   }
 
   let viewTabsHtml = '';
@@ -671,6 +723,7 @@ ${
     <button id="example" class="ghost" title="Load sample input for this tool">Example</button>
     <label class="ghost file" title="Upload local file"><span class="btn-icon">${icons.upload}</span> Import<input id="file" type="file" hidden></label>
     <button id="clear" class="ghost" title="Clear inputs and outputs"><span class="btn-icon">${icons.clear}</span> Clear</button>
+    ${isJsonTool(t.id) ? '<button id="reset" class="ghost" title="Restore default options and clear results">Reset</button>' : ''}
   </div>
 </div>`
 }
@@ -762,6 +815,18 @@ ${
   const interactiveContainer = $('#interactive-container');
   const editorsArea = $('#editors-area');
 
+  function clearJsonResult(message = 'Ready.', state = 'idle') {
+    if (!isJsonTool(t.id)) return;
+    stop();
+    output.value = '';
+    updateLineNumbers(output, outLines);
+    updateStats('', outCount);
+    interactiveContainer.innerHTML = '';
+    interactiveContainer.style.display = 'none';
+    editorsArea.style.display = 'grid';
+    status(message, state);
+  }
+
   function updateLineNumbers(textarea, lineEl) {
     const lineCount = (textarea.value.match(/\n/g) || []).length + 1;
     let numbers = '';
@@ -791,6 +856,7 @@ ${
     updateLineNumbers(input, inLines);
     updateStats(input.value, inCount);
     updateCursorPos(input, inCursor);
+    if (isJsonTool(t.id)) clearJsonResult('Input changed. Run the tool again.');
   };
 
   input.addEventListener('keyup', () => updateCursorPos(input, inCursor));
@@ -839,6 +905,16 @@ ${
     };
   });
 
+  if (isJsonTool(t.id)) {
+    document
+      .querySelectorAll('.toolbar-options input, .toolbar-options select')
+      .forEach((control) => {
+        control.addEventListener('change', () =>
+          clearJsonResult('Options changed. Run the tool again.'),
+        );
+      });
+  }
+
   const customVisualGenerators = [
     'flexbox-playground',
     'cubic-bezier',
@@ -885,6 +961,22 @@ ${
     updateStats('', outCount);
     status('Ready.', 'idle');
   };
+
+  const resetButton = $('#reset');
+  if (resetButton) {
+    resetButton.onclick = () => {
+      stop();
+      input.value = '';
+      if (t.id === 'json') {
+        const indentEl = $('#opt-indent');
+        const sortKeysEl = $('#opt-sortKeys');
+        if (indentEl) indentEl.value = '2';
+        if (sortKeysEl) sortKeysEl.checked = false;
+      }
+      input.dispatchEvent(new Event('input'));
+      clearJsonResult('Defaults restored.');
+    };
+  }
 
   $('#file').onchange = async (e) => {
     const file = e.target.files[0];
@@ -969,8 +1061,8 @@ ${
     }
 
     downloadFile(
-      output.value || input.value,
       `${t.id}-export.${ext}`,
+      output.value || input.value,
       `${mime};charset=utf-8`,
     );
   };
@@ -983,6 +1075,15 @@ ${
       const opInfo = getOpInfo(t.id, action);
       status('Processing locally…', 'processing', opInfo.type, opInfo);
 
+      if (isJsonTool(t.id)) {
+        try {
+          checkInputLimits(input.value);
+        } catch (error) {
+          status(`Error: ${error.message}`, 'error', opInfo.type, opInfo);
+          return;
+        }
+      }
+
       const opts = {};
       if (t.options) {
         for (const opt of t.options) {
@@ -994,7 +1095,12 @@ ${
       }
       const indentEl = $('#opt-indent');
       if (indentEl) {
-        opts.indent = indentEl.value === 'Tab' ? '\t' : Number(indentEl.value);
+        opts.indent =
+          t.id === 'json'
+            ? indentEl.value
+            : indentEl.value === 'Tab'
+              ? '\t'
+              : Number(indentEl.value);
       }
       const sortKeysEl = $('#opt-sortKeys');
       if (sortKeysEl) {
@@ -1012,7 +1118,8 @@ ${
         const { result, error, meta } = e.data;
 
         if (error) {
-          status(`Error: ${error}`, 'error', opInfo.type, opInfo);
+          if (isJsonTool(t.id)) clearJsonResult(`Error: ${error}`, 'error');
+          else status(`Error: ${error}`, 'error', opInfo.type, opInfo);
         } else {
           output.value = result;
           updateLineNumbers(output, outLines);
@@ -1075,7 +1182,7 @@ ${
       worker.postMessage({
         id: t.id,
         input: input.value,
-        action: action,
+        action: isJsonTool(t.id) ? JSON_ACTION_MAP[action] || action : action,
         options: opts,
         indent: opts.indent || 2,
       });
