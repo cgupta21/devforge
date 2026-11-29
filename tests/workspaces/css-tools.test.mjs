@@ -252,3 +252,68 @@ test('border-radius applies four-corner, linked and elliptical CSS', async (test
   await expect(output).toHaveText('border-radius: 16px;');
   expect(errors).toEqual([]);
 });
+
+test('css-transform computes and exports 2D and 3D transforms', async (test) => {
+  const { page, context, errors } = await openWorkspace(
+    test,
+    session,
+    'css-transform',
+  );
+  const workspace = page.locator('#interactive-container');
+  const output = workspace.locator('.qr-svg-source code');
+  const shape = workspace.locator('.tr-preview-box');
+  const field = (name) =>
+    workspace.getByRole('spinbutton', { name: name + ' numeric value' });
+  const button = (name) => workspace.getByRole('button', { name, exact: true });
+  await field('Translate X').fill('24');
+  await expect(output).toContainText('translate(24px, 0px)');
+  expect(
+    await shape.evaluate(
+      (node) => new DOMMatrix(getComputedStyle(node).transform).m41,
+    ),
+  ).toBe(24);
+  await workspace
+    .getByText('Advanced transforms', { exact: true })
+    .click({ timeout: 2000 });
+  await field('Perspective').fill('800');
+  await field('Translate Z').fill('16');
+  await field('Rotate Y (3D)').fill('30');
+  await field('Scale X').fill('1.5');
+  await field('Skew Y').fill('10');
+  await workspace.getByLabel('Transform Origin').selectOption('100% 0%');
+  const transform =
+    'perspective(800px) translate3d(24px, 0px, 16px) rotateY(30deg) scale(1.5, 1) skewY(10deg)';
+  await expect(output).toContainText('transform: ' + transform + ';');
+  await expect(output).toContainText('transform-origin: 100% 0%;');
+  const matchesPreview = await shape.evaluate((node, expected) => {
+    const reference = document.createElement('div');
+    reference.style.transform = expected;
+    document.body.append(reference);
+    const equal =
+      getComputedStyle(reference).transform ===
+      getComputedStyle(node).transform;
+    reference.remove();
+    return equal;
+  }, transform);
+  expect(matchesPreview).toBe(true);
+  await workspace
+    .getByLabel('Output Format')
+    .selectOption('transform property only');
+  await expect(output).toHaveText('transform: ' + transform + ';');
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await button('Copy CSS').click();
+    await expect(workspace.getByRole('status')).toContainText('Copied CSS');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      'transform: ' + transform + ';',
+    );
+  }
+  await verifyLayouts(page, 'css-transform');
+  await button('Reset Defaults').click();
+  await expect(field('Translate X')).toHaveValue('0');
+  await expect(workspace.getByLabel('Output Format')).toHaveValue(
+    'Full CSS class with origin',
+  );
+  await expect(output).toContainText('transform: perspective(1000px);');
+  expect(errors).toEqual([]);
+});

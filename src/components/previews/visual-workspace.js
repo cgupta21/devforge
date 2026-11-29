@@ -5112,21 +5112,24 @@ export function mountVisualTool(
     };
 
     if (tool.id === 'css-transform') {
+      wrapper.classList.add('transform-workspace');
       const cfg = { ...DEFAULT_TRANSFORM_CONFIG };
+      let outputStyle = 'Full CSS class with origin';
+      statusEl.setAttribute('role', 'status');
+      stageEl.innerHTML =
+        '<div class="tr-reference"><div class="tr-preview-box">BOX</div></div>';
+      const target = stageEl.querySelector('.tr-preview-box');
       const update = () => {
-        const res = buildTransformCss(cfg);
-        const css =
-          typeof res === 'string'
-            ? res
-            : res?.fullCss ||
-              (res?.transform
-                ? `transform: ${res.transform};`
-                : 'transform: none;');
-        setCss(css);
-        const inlineT = res?.transform
-          ? `transform:${res.transform};transform-origin:${res.origin || '50% 50%'};`
-          : '';
-        stageEl.innerHTML = `<div style="position:relative;width:110px;height:110px;border:1px dashed rgba(255,255,255,0.28);border-radius:8px;display:grid;place-items:center;"><div class="tr-preview-box" style="width:90px;height:90px;background:linear-gradient(135deg,#a31c1b,#d12f2f);border:2px solid #fca5a5;color:#fff;display:grid;place-items:center;border-radius:8px;font-weight:700;${inlineT}">BOX</div></div>`;
+        const { transform, origin, fullCss } = buildTransformCss(cfg);
+        setCss(
+          outputStyle === 'transform property only'
+            ? 'transform: ' + transform + ';'
+            : fullCss,
+        );
+        target.style.transform = transform;
+        target.style.transformOrigin = origin;
+        statusEl.className = 'qr-status';
+        statusEl.textContent = 'CSS ready.';
       };
       controlsCol.append(
         createSliderControl({
@@ -5153,6 +5156,13 @@ export function mountVisualTool(
             cfg.scale = v;
             cfg.scaleX = v;
             cfg.scaleY = v;
+            for (const axis of ['x', 'y']) {
+              for (const prefix of ['slider-', 'num-']) {
+                controlsCol.querySelector(
+                  '#' + prefix + 'tr-scale-' + axis,
+                ).value = String(v);
+              }
+            }
             update();
           },
         }),
@@ -5225,8 +5235,59 @@ export function mountVisualTool(
           },
         }),
       );
+      const advanced = document.createElement('details');
+      advanced.className = 'pw-advanced';
+      const summary = document.createElement('summary');
+      summary.textContent = 'Advanced transforms';
+      advanced.append(summary);
+      const advancedFields = [
+        ['tr-perspective', 'Perspective', 'perspective', 0, 3000, 10, 'px'],
+        ['tr-tz', 'Translate Z', 'translateZ', -100, 100, 4, 'px'],
+        ['tr-roty', 'Rotate Y (3D)', 'rotateY', -180, 180, 5, 'deg'],
+        ['tr-skewy', 'Skew Y', 'skewY', -45, 45, 1, 'deg'],
+        ['tr-scale-x', 'Scale X', 'scaleX', 0.5, 2, 0.1, ''],
+        ['tr-scale-y', 'Scale Y', 'scaleY', 0.5, 2, 0.1, ''],
+      ];
+      for (const [id, label, key, min, max, step, unit] of advancedFields) {
+        advanced.append(
+          createSliderControl({
+            id,
+            label,
+            min,
+            max,
+            step,
+            unit,
+            value: parseFloat(cfg[key]),
+            onChange: (value) => {
+              if (key === 'scaleX' || key === 'scaleY') cfg.scale = 1;
+              cfg[key] =
+                key === 'perspective' && value === 0
+                  ? 'none'
+                  : unit
+                    ? value + unit
+                    : value;
+              update();
+            },
+          }),
+        );
+      }
+      const format = createSelectControl({
+        id: 'tr-output',
+        label: 'Output Format',
+        options: ['Full CSS class with origin', 'transform property only'].map(
+          (value) => ({ value, label: value }),
+        ),
+        value: outputStyle,
+        onChange: (value) => {
+          outputStyle = value;
+          update();
+        },
+      });
+      controlsCol.append(advanced, format);
       resetBtn.onclick = () => {
         Object.assign(cfg, DEFAULT_TRANSFORM_CONFIG);
+        outputStyle = 'Full CSS class with origin';
+        format.querySelector('select').value = outputStyle;
         for (const [k, v] of [
           ['tr-rot', 0],
           ['tr-scale', 1],
@@ -5234,6 +5295,7 @@ export function mountVisualTool(
           ['tr-ty', 0],
           ['tr-skewx', 0],
           ['tr-rotx', 0],
+          ...advancedFields.map(([id, , key]) => [id, parseFloat(cfg[key])]),
         ]) {
           const s = controlsCol.querySelector(`#slider-${k}`);
           const n = controlsCol.querySelector(`#num-${k}`);

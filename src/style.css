@@ -3052,6 +3052,31 @@ footer {
   border: 2px solid var(--bright);
 }
 
+.transform-workspace .css-live-stage {
+  overflow: hidden;
+}
+
+.tr-reference,
+.tr-preview-box {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: var(--radius-sm);
+}
+
+.tr-reference {
+  width: 110px;
+  border: 1px dashed var(--muted);
+}
+
+.tr-preview-box {
+  width: 90px;
+  background: var(--red);
+  border: 2px solid var(--bright);
+  color: #fff;
+  font-weight: 700;
+}
+
 .shadow-preview-canvas {
   display: grid;
   width: 100%;
@@ -3466,7 +3491,8 @@ footer {
     .lorem-workspace,
     .uuid-workspace,
     .gradient-workspace,
-    .radius-workspace
+    .radius-workspace,
+    .transform-workspace
   )
   :is(
     .visual-preview-col,
