@@ -747,3 +747,118 @@ test('token masks output, copies current tokens and fits both themes', async (te
   await expect(button('Regenerate')).toBeFocused();
   expect(errors).toEqual([]);
 });
+
+test('nanoid applies the visible alphabet, length and quantity', async (test) => {
+  const { page, context, errors } = await openWorkspace(
+    test,
+    session,
+    'nanoid',
+  );
+  const workspace = page.locator('#interactive-container');
+  const button = (name) => workspace.getByRole('button', { name, exact: true });
+  const length = workspace.getByRole('spinbutton', { name: /ID Length/ });
+  const count = workspace.getByRole('spinbutton', { name: /Quantity/ });
+  const alphabet = workspace.getByRole('textbox', { name: /Alphabet/ });
+  const rows = workspace.locator('.gen-item-code');
+  await button('Generate NanoIDs').click();
+  await expect(rows).toHaveCount(5);
+  expect(
+    (await rows.allTextContents()).every((id) =>
+      /^[A-Za-z0-9_-]{21}$/.test(id),
+    ),
+  ).toBe(true);
+  await length.fill('4');
+  await count.fill('3');
+  await alphabet.fill('01');
+  await button('Regenerate').click();
+  await expect(rows).toHaveCount(3);
+  expect(
+    (await rows.allTextContents()).every((id) => /^[01]{4}$/.test(id)),
+  ).toBe(true);
+  const status = workspace.getByRole('status');
+  await alphabet.fill('aaa');
+  await expect(button('Copy All')).toBeDisabled();
+  await button('Generate NanoIDs').click();
+  await expect(status).toContainText('at least 2 unique characters');
+  await alphabet.fill('🛠b🛠');
+  await length.fill('3');
+  await button('Generate NanoIDs').click();
+  await expect(status).toContainText('between 4 and 256');
+  await length.fill('256');
+  await count.fill('100');
+  await button('Generate NanoIDs').click();
+  await expect(rows).toHaveCount(100);
+  expect(
+    (await rows.allTextContents()).every(
+      (id) => [...id].length === 256 && /^[🛠b]+$/u.test(id),
+    ),
+  ).toBe(true);
+
+  await button('Reset Defaults').click();
+  await expect(alphabet).toHaveValue(
+    '_-0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ',
+  );
+  await expect(length).toHaveValue('21');
+  await expect(count).toHaveValue('5');
+  await expect(rows).toHaveCount(0);
+  await alphabet.fill('ABC');
+  await count.fill('2');
+  await length.fill('8');
+  await button('Generate NanoIDs').click();
+  const expected = (await rows.allTextContents()).join('\n');
+  const downloaded = page.waitForEvent('download');
+  await button('Download TXT').click();
+  const file = await downloaded;
+  expect(file.suggestedFilename()).toBe('devforge-nanoid.txt');
+  expect(await readFile(await file.path(), 'utf8')).toBe(expected);
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await button('Copy All').click();
+    await expect(status).toHaveText('Copied all to clipboard.');
+    expect(
+      (await page.evaluate(() => navigator.clipboard.readText())).replaceAll(
+        '\r\n',
+        '\n',
+      ),
+    ).toBe(expected);
+    await workspace
+      .getByRole('button', { name: 'Copy', exact: true })
+      .first()
+      .click();
+    await expect(status).toHaveText('Copied item to clipboard.');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      expected.split('\n')[0],
+    );
+  }
+  for (const theme of ['dark', 'light']) {
+    if (theme === 'light')
+      await page.getByRole('button', { name: 'Switch theme' }).click();
+    for (const width of layouts) {
+      await expectWorkspaceToFit(page, width);
+      const artifactDirectory = process.env.DEVFORGE_SCREENSHOTS;
+      if (
+        artifactDirectory &&
+        browserName === 'chromium' &&
+        [375, 1440].includes(width)
+      ) {
+        await mkdir(artifactDirectory, { recursive: true });
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.screenshot({
+          path: resolve(
+            artifactDirectory,
+            'nanoid-' + theme + '-' + width + '.png',
+          ),
+          fullPage: true,
+        });
+      }
+    }
+  }
+  await button('Clear').click();
+  await expect(rows).toHaveCount(0);
+  await page.getByRole('link', { name: /Tool directory/ }).click();
+  await expect(workspace).toBeHidden();
+  await page.goto(session.origin + '/#nanoid');
+  await expect(length).toHaveValue('21');
+  await expect(rows).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

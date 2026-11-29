@@ -64,7 +64,10 @@ import {
   passwordGeneratorTool,
 } from '../../tools/generators/password.js';
 import { randomTokenTool } from '../../tools/generators/token.js';
-import { nanoIdTool } from '../../tools/generators/nanoid.js';
+import {
+  DEFAULT_NANOID_ALPHABET,
+  nanoIdTool,
+} from '../../tools/generators/nanoid.js';
 import { secureRandomTool } from '../../tools/generators/secure-random.js';
 import { loremIpsumTool } from '../../tools/generators/lorem-ipsum.js';
 import { uuidTool } from '../../tools/legacy/uuid.js';
@@ -4424,6 +4427,13 @@ export function mountVisualTool(
     let runFn = () => {};
     let resetFn = () => {};
 
+    const markListStale = () => {
+      if (!currentText) return;
+      renderOutput([], '');
+      statusEl.className = 'qr-status';
+      statusEl.textContent = 'Settings changed. Generate to update.';
+    };
+
     if (tool.id === 'token') {
       wrapper.classList.add('token-workspace');
       listEl.removeAttribute('aria-live');
@@ -4475,19 +4485,13 @@ export function mountVisualTool(
         btnRow,
       );
 
-      const markTokenStale = () => {
-        if (!currentText) return;
-        renderOutput([], '');
-        statusEl.className = 'qr-status';
-        statusEl.textContent = 'Settings changed. Generate tokens to update.';
-      };
       bytesF.inp.onchange = () => {
         customBytes.wrap.hidden = bytesF.inp.value !== 'custom';
-        markTokenStale();
+        markListStale();
       };
-      customBytes.inp.oninput = markTokenStale;
-      encF.inp.onchange = markTokenStale;
-      qtyF.inp.oninput = markTokenStale;
+      customBytes.inp.oninput = markListStale;
+      encF.inp.onchange = markListStale;
+      qtyF.inp.oninput = markListStale;
 
       runFn = () => {
         updateMachineState(document, 'processing', 'generation');
@@ -4528,11 +4532,12 @@ export function mountVisualTool(
         statusEl.textContent = 'Ready';
       };
     } else if (tool.id === 'nanoid') {
+      wrapper.classList.add('nanoid-workspace');
       genBtn.textContent = 'Generate NanoIDs';
       dlBtn.hidden = false;
-      const lenF = makeField('nid-len', 'ID Length (1–128)', 'number', 21, {
-        min: 1,
-        max: 128,
+      const lenF = makeField('nid-len', 'ID Length (4–256)', 'number', 21, {
+        min: 4,
+        max: 256,
       });
       const qtyF = makeField('nid-qty', 'Quantity (1–100)', 'number', 5, {
         min: 1,
@@ -4540,23 +4545,23 @@ export function mountVisualTool(
       });
       const alphaF = makeField(
         'nid-alpha',
-        'Alphabet (leave default for URL-safe)',
+        'Alphabet (default is URL-safe)',
         'text',
-        'useandom-26T198340PX75pxJACKVERYMINDBUSHWOLF_GQZbfghjklqvwyzrict',
+        DEFAULT_NANOID_ALPHABET,
+        { spellcheck: 'false' },
       );
       controlsCol.append(lenF.wrap, qtyF.wrap, alphaF.wrap, btnRow);
+      for (const field of [lenF, qtyF, alphaF])
+        field.inp.oninput = markListStale;
 
-      runFn = async () => {
+      runFn = () => {
         updateMachineState(document, 'processing', 'generation');
         try {
-          const out = await nanoIdTool.run(
-            alphaF.inp.value.trim(),
-            'Generate',
-            {
-              length: Number(lenF.inp.value),
-              count: Number(qtyF.inp.value),
-            },
-          );
+          const out = nanoIdTool.run('', 'Generate Nano IDs', {
+            size: Number(lenF.inp.value),
+            count: Number(qtyF.inp.value),
+            alphabet: alphaF.inp.value,
+          });
           const items = out.split('\n').filter(Boolean);
           renderOutput(items, out);
           statusEl.className = 'qr-status is-success';
@@ -4571,8 +4576,7 @@ export function mountVisualTool(
       resetFn = () => {
         lenF.inp.value = '21';
         qtyF.inp.value = '5';
-        alphaF.inp.value =
-          'useandom-26T198340PX75pxJACKVERYMINDBUSHWOLF_GQZbfghjklqvwyzrict';
+        alphaF.inp.value = DEFAULT_NANOID_ALPHABET;
         renderOutput([], '');
         statusEl.className = 'qr-status';
         statusEl.textContent = 'Ready';

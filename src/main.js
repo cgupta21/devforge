@@ -542,9 +542,12 @@ function openTool(t) {
   nav();
 
   const isFav = favorites.includes(t.id);
-  const usesDedicatedWorkspace = ['qr-generator', 'password', 'token'].includes(
-    t.id,
-  );
+  const usesDedicatedWorkspace = [
+    'qr-generator',
+    'password',
+    'token',
+    'nanoid',
+  ].includes(t.id);
 
   const actionButtons = t.actions
     .map(
@@ -816,7 +819,6 @@ ${
   });
 
   const customVisualGenerators = [
-    'nanoid',
     'secure-random',
     'lorem-ipsum',
     'uuid',

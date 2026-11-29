@@ -4,18 +4,18 @@ This report is in progress. The existing route suite opened all 100 registered t
 
 ## Results at the QR checkpoint
 
-| Check                                       | Result                                                                                                      | Exit |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ---- |
-| git diff --check                            | Clean                                                                                                       | 0    |
-| npm run format:check                        | All matched files passed                                                                                    | 0    |
-| npm test                                    | 102 passed                                                                                                  | 0    |
-| Production build                            | 107 canonical pages generated                                                                               | 0    |
-| All routes                                  | 100 of 100 routes passed. Representative JSON and AES execution, offline reload and cache isolation passed. | 0    |
-| Browser smoke                               | 16 checks passed                                                                                            | 0    |
-| QR interaction tests in Chromium 159        | 15 tests and subtests passed                                                                                | 0    |
-| QR interaction tests in Firefox 159         | 15 tests and subtests passed                                                                                | 0    |
-| QR interaction tests in WebKit 27.2         | 15 tests and subtests passed                                                                                | 0    |
-| Dependency audit and CSS interaction suites | PENDING                                                                                                     | —    |
+| Check                                | Result                                                                                                      | Exit |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------- | ---- |
+| git diff --check                     | Clean                                                                                                       | 0    |
+| npm run format:check                 | All matched files passed                                                                                    | 0    |
+| npm test                             | 102 passed                                                                                                  | 0    |
+| Production build                     | 107 canonical pages generated                                                                               | 0    |
+| All routes                           | 100 of 100 routes passed. Representative JSON and AES execution, offline reload and cache isolation passed. | 0    |
+| Browser smoke                        | 16 checks passed                                                                                            | 0    |
+| QR interaction tests in Chromium 159 | 15 tests and subtests passed                                                                                | 0    |
+| QR interaction tests in Firefox 159  | 15 tests and subtests passed                                                                                | 0    |
+| QR interaction tests in WebKit 27.2  | 15 tests and subtests passed                                                                                | 0    |
+| CSS interaction suites               | PENDING                                                                                                     | —    |
 
 ### QR evidence
 
@@ -40,13 +40,34 @@ This report is in progress. The existing route suite opened all 100 registered t
 - Twelve screenshots are stored in the ignored screenshots/workspace-redesign directory. The filenames use qr-generator, password or token, plus theme and width. Passwords and tokens are masked.
 - Token changes include src/main.js, src/style.css, src/components/previews/visual-workspace.js, src/core/tool-loader.js, src/tools/generators/token.js, src/tools.test.js and tests/workspaces/generators.test.mjs.
 
+### NanoID evidence
+
+- The visible alphabet and size now reach the generation engine. The browser suite verified defaults, minimum and maximum sizes, 100 results, Unicode code-point length, duplicate alphabet characters, validation and recovery, TXT download contents, both themes at seven widths, reset, clear and both route styles.
+- The latest NanoID and Token suite passed three tests in Chromium, Firefox and WebKit with exit 0 in each browser. Chromium also verified NanoID clipboard contents. The full Generator suite had 20 passing tests at the Token checkpoint.
+- Updated source files for NanoID are src/main.js, src/style.css, src/components/previews/visual-workspace.js and src/tools/generators/nanoid.js. Regression checks are in tests/workspaces/generators.test.mjs.
+- There are 16 screenshots in screenshots/workspace-redesign. The NanoID filenames use nanoid-dark or nanoid-light and 375 or 1440.
+
+### Latest build and validation
+
+| Check                                                         | Result                                                               | Exit |
+| ------------------------------------------------------------- | -------------------------------------------------------------------- | ---- |
+| git diff --check                                              | Clean                                                                | 0    |
+| npm run format:check                                          | All matched files passed                                             | 0    |
+| npm test                                                      | 104 passed                                                           | 0    |
+| npm audit                                                     | 0 reported vulnerabilities after retry with advisory registry access | 0    |
+| npm run build                                                 | 107 canonical pages generated                                        | 0    |
+| node test-all-100-routes.mjs                                  | 100 routes passed, plus representative execution and offline checks  | 0    |
+| node test-browser-smoke.mjs                                   | 16 checks passed                                                     | 0    |
+| CSS interaction suites and remaining dedicated browser suites | PENDING                                                              | —    |
+
 ## Checkpoints and preview
 
 - Recovery 67e4fe498d1b1a467cb0160d5110d495909b7282.
 - QR ba7cf5867f7de12eedf8c7d4d91cf4e828494a0c.
 - Password bd4b5d67a9dcc4c3eefaf15c43f26508b15741ce.
+- Token ac31b180c8a0e34982861649912b092fc83b61ba.
 - Feature branch feature/workspace-redesign. Both main and origin/main point to 5cd92a880a64f8e911dd3b2fffde78e2f084100c.
-- Local preview http://127.0.0.1:4175/. Resume with NanoID Generator.
+- Local preview http://127.0.0.1:4175/. Resume with Secure Random Number Generator.
 
 ## Per-tool results
 
@@ -55,7 +76,7 @@ This report is in progress. The existing route suite opened all 100 registered t
 | QR Code Generator              | qr-generator          | Generators      | FUNCTIONALLY VERIFIED   | FUNCTIONALLY VERIFIED   | Chromium, Firefox, WebKit | Seven content types decoded. PNG/SVG downloads verified in all three browsers, image/SVG clipboard readback in Chromium. Both themes fit seven widths. Browser zoom and full keyboard traversal pending. |
 | Password Generator             | password              | Generators      | FUNCTIONALLY VERIFIED   | FUNCTIONALLY VERIFIED   | Chromium, Firefox, WebKit | Character classes, exclusions, regeneration, masking, batch, reset and clear verified. Chromium clipboard readback passed. Both themes fit seven widths.                                                 |
 | Random Token Generator         | token                 | Generators      | FUNCTIONALLY VERIFIED   | FUNCTIONALLY VERIFIED   | Chromium, Firefox, WebKit | Hex, Base64 and Base64URL independently checked at preset and custom lengths. Both themes fit seven widths. Chromium verified individual and batch clipboard contents.                                   |
-| NanoID Generator               | nanoid                | Generators      | PENDING                 | PENDING                 | —                         | The implementation ID is nanoid-generator while the metadata and route use nanoid.                                                                                                                       |
+| NanoID Generator               | nanoid                | Generators      | FUNCTIONALLY VERIFIED   | FUNCTIONALLY VERIFIED   | Chromium, Firefox, WebKit | Size, quantity, custom alphabet, Unicode and TXT export checked. Chromium verified both clipboard actions. Both themes fit seven widths.                                                                 |
 | Secure Random Number Generator | secure-random         | Generators      | PENDING                 | PENDING                 | —                         | Pending source review and browser coverage                                                                                                                                                               |
 | Lorem Ipsum Generator          | lorem-ipsum           | Generators      | PENDING                 | PENDING                 | —                         | Pending source review and browser coverage                                                                                                                                                               |
 | UUID Generator                 | uuid                  | Generators      | PENDING                 | PENDING                 | —                         | Pending source review and browser coverage                                                                                                                                                               |
