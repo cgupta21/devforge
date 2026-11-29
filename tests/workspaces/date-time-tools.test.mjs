@@ -434,3 +434,172 @@ test('Date Difference Calculator rejects invalid calendar dates and computes UTC
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await verifyWorkspaceLayouts(page, 'date-difference', browserName);
 });
+
+test('Unix Timestamp honors explicit units in a non-UTC browser context', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'timestamp',
+    { timezoneId: 'Asia/Kolkata' },
+  );
+  const requests = watchRequests(page);
+
+  await expect(page.locator('#opt-inputUnit')).toHaveValue('Auto');
+  await expect(page.locator('#opt-outputUnit')).toHaveValue('Seconds');
+  await expect(page.locator('button.run')).toHaveCount(2);
+  await expect(page.locator('button.run[data-action="To ISO"]')).toHaveCount(1);
+  await expect(page.locator('button.run[data-action="To Unix"]')).toHaveCount(
+    1,
+  );
+  await expect(page.locator('#now')).toHaveCount(1);
+  await expect(page.locator('#reset')).toHaveCount(1);
+
+  await page.locator('#opt-outputUnit').selectOption('Milliseconds');
+  await expect(page.locator('#status')).toContainText(
+    'Options changed. Run the tool again.',
+  );
+  await expect(page.locator('#output')).toHaveValue('');
+  await expectStaleAndReset(page, {
+    inputUnit: 'Auto',
+    outputUnit: 'Seconds',
+  });
+
+  const epochIso = await runTool(page, 'To ISO', {
+    input: '0',
+    options: { inputUnit: 'Seconds' },
+  });
+  expect(epochIso).toBe('1970-01-01T00:00:00.000Z');
+  expect(
+    await runTool(page, 'To ISO', {
+      input: '0',
+      options: { inputUnit: 'Seconds' },
+    }),
+  ).toBe(epochIso);
+  expect(await runTool(page, 'To ISO', { input: '1' })).toBe(
+    '1970-01-01T00:00:01.000Z',
+  );
+  expect(await runTool(page, 'To ISO', { input: '-1' })).toBe(
+    '1969-12-31T23:59:59.000Z',
+  );
+  expect(
+    await runTool(page, 'To ISO', {
+      input: '1000',
+      options: { inputUnit: 'Milliseconds' },
+    }),
+  ).toBe('1970-01-01T00:00:01.000Z');
+  expect(
+    await runTool(page, 'To ISO', {
+      input: '1000000',
+      options: { inputUnit: 'Microseconds' },
+    }),
+  ).toBe('1970-01-01T00:00:01.000Z');
+  expect(
+    await runTool(page, 'To ISO', {
+      input: '1000000000',
+      options: { inputUnit: 'Nanoseconds' },
+    }),
+  ).toBe('1970-01-01T00:00:01.000Z');
+  expect(
+    await runTool(page, 'To ISO', {
+      input: '0.5',
+      options: { inputUnit: 'Seconds' },
+    }),
+  ).toBe('1970-01-01T00:00:00.500Z');
+  expect(
+    await runTool(page, 'To ISO', {
+      input: '1000000000000000000',
+      options: { inputUnit: 'Nanoseconds' },
+    }),
+  ).toBe('2001-09-09T01:46:40.000Z');
+  expect(
+    await runTool(page, 'To ISO', {
+      input: '2147483647',
+      options: { inputUnit: 'Seconds' },
+    }),
+  ).toBe('2038-01-19T03:14:07.000Z');
+
+  expect(
+    await runTool(page, 'To Unix', {
+      input: '2024-01-01T00:00:00.000Z',
+      options: { outputUnit: 'Seconds' },
+    }),
+  ).toBe('1704067200');
+  expect(
+    await runTool(page, 'To Unix', {
+      input: '2024-01-01T00:00:00.000Z',
+      options: { outputUnit: 'Milliseconds' },
+    }),
+  ).toBe('1704067200000');
+  expect(
+    await runTool(page, 'To Unix', {
+      input: '2024-01-01T00:00:00.000Z',
+      options: { outputUnit: 'Microseconds' },
+    }),
+  ).toBe('1704067200000000');
+  expect(
+    await runTool(page, 'To Unix', {
+      input: '2024-01-01T00:00:00.000Z',
+      options: { outputUnit: 'Nanoseconds' },
+    }),
+  ).toBe('1704067200000000000');
+  expect(
+    await runTool(page, 'To Unix', {
+      input: '1969-12-31T23:59:59.000Z',
+      options: { outputUnit: 'Seconds' },
+    }),
+  ).toBe('-1');
+  expect(
+    await runTool(page, 'To Unix', {
+      input: '2038-01-19T03:14:07.000Z',
+      options: { outputUnit: 'Seconds' },
+    }),
+  ).toBe('2147483647');
+
+  await expectFailure(page, 'To ISO', { input: '' });
+  await expectFailure(page, 'To ISO', { input: 'not-a-number' });
+  await expectFailure(page, 'To Unix', { input: '' });
+  await expectFailure(page, 'To Unix', { input: '03/04/2024' });
+
+  await page.locator('#opt-inputUnit').selectOption('Milliseconds');
+  await page.clock.install({ time: new Date('2024-01-01T00:00:00.000Z') });
+  await page.clock.setFixedTime(new Date('2024-01-01T00:00:00.000Z'));
+  await page.locator('#now').click();
+  await expect(page.locator('#input')).toHaveValue('1704067200000');
+  await expect(page.locator('#status')).toContainText(
+    'Current UTC time loaded.',
+  );
+  expect(
+    await runTool(page, 'To ISO', {
+      options: { inputUnit: 'Milliseconds' },
+    }),
+  ).toBe('2024-01-01T00:00:00.000Z');
+  await setOptions(page, { inputUnit: 'Auto' });
+
+  await page.locator('#file').setInputFiles({
+    name: 'timestamp.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('1704067200000'),
+  });
+  await expect(page.locator('#input')).toHaveValue('1704067200000');
+  await expect(page.locator('#status')).toContainText(
+    'Input changed. Run the tool again.',
+  );
+  expect(
+    await runTool(page, 'To ISO', {
+      options: { inputUnit: 'Milliseconds' },
+    }),
+  ).toBe('2024-01-01T00:00:00.000Z');
+  await setOptions(page, { inputUnit: 'Auto' });
+
+  await page.locator('#example').click();
+  await expect(page.locator('#input')).toHaveValue('1704067200');
+  expect(await runTool(page, 'To ISO', {})).toBe('2024-01-01T00:00:00.000Z');
+
+  await runTool(page, 'To ISO', { input: '0' });
+  await expectClipboard(context, page, epochIso);
+  await expectDownload(page, 'timestamp-export.txt', epochIso);
+  await expectLocalOnly(page, requests);
+  expect(errors).toEqual([]);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await verifyWorkspaceLayouts(page, 'timestamp', browserName);
+});

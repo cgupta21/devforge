@@ -557,9 +557,37 @@ test('Tool 33: Text Transformer (uppercase, lowercase, trim lines)', () => {
 
 test('Tool 34: Unix Timestamp (seconds, ISO, invalid)', () => {
   assert.equal(run('timestamp', '0', 'To ISO'), '1970-01-01T00:00:00.000Z');
+  assert.equal(run('timestamp', '1', 'To ISO'), '1970-01-01T00:00:01.000Z');
+  assert.equal(run('timestamp', '-1', 'To ISO'), '1969-12-31T23:59:59.000Z');
+  assert.equal(
+    run('timestamp', '1000', 'To ISO', { inputUnit: 'Milliseconds' }),
+    '1970-01-01T00:00:01.000Z',
+  );
+  assert.equal(
+    run('timestamp', '1000000', 'To ISO', { inputUnit: 'Microseconds' }),
+    '1970-01-01T00:00:01.000Z',
+  );
+  assert.equal(
+    run('timestamp', '1000000000', 'To ISO', { inputUnit: 'Nanoseconds' }),
+    '1970-01-01T00:00:01.000Z',
+  );
+  assert.equal(
+    run('timestamp', '2038-01-19T03:14:07.000Z', 'To Unix'),
+    '2147483647',
+  );
+  assert.equal(
+    run('timestamp', '2024-01-01T00:00:00.000Z', 'To Unix', {
+      outputUnit: 'Milliseconds',
+    }),
+    '1704067200000',
+  );
+  assert.equal(run('timestamp', '1969-12-31T23:59:59.000Z', 'To Unix'), '-1');
   assert.equal(run('timestamp', '1970-01-01T00:00:00.000Z', 'To Unix'), '0');
   assert.throws(() => run('timestamp', 'not-a-date', 'To Unix'));
   assert.throws(() => run('timestamp', '   ', 'To ISO'));
+  assert.throws(() =>
+    run('timestamp', '1', 'To ISO', { inputUnit: 'Centuries' }),
+  );
 });
 
 test('Tool 35: Regex Tester (valid matches, syntax error, safety limits)', () => {
