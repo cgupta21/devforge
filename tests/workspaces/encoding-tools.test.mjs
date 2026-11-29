@@ -313,3 +313,61 @@ test('base32 matches RFC 4648 vectors and preserves UTF-8 bytes', async (t) => {
   });
   expect(errors).toEqual([]);
 });
+
+test('base58 uses the Bitcoin alphabet and preserves leading zero bytes', async (t) => {
+  const { page, context, errors } = await openWorkspace(t, session, 'base58');
+
+  const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  const base58Expected = (text) => {
+    const bytes = Buffer.from(text, 'utf8');
+    if (bytes.length === 0) return '';
+    let leadingZeros = 0;
+    while (leadingZeros < bytes.length && bytes[leadingZeros] === 0) {
+      leadingZeros++;
+    }
+    let value = 0n;
+    for (const byte of bytes) value = (value << 8n) + BigInt(byte);
+    let output = '';
+    while (value > 0n) {
+      output = alphabet[Number(value % 58n)] + output;
+      value /= 58n;
+    }
+    return '1'.repeat(leadingZeros) + output;
+  };
+
+  expect(base58Expected('Hello World')).toBe('JxF12TrwUP45BMd');
+  expect(await runTool(page, 'Encode', 'Hello World')).toBe('JxF12TrwUP45BMd');
+  expect(await runTool(page, 'Decode', 'JxF12TrwUP45BMd')).toBe('Hello World');
+  expect(await runTool(page, 'Encode', 'f')).toBe('2m');
+  expect(await runTool(page, 'Encode', 'foo')).toBe('bQbp');
+  expect(await runTool(page, 'Encode', 'DevForge')).toBe('CSXkNrYZ724');
+
+  expect(await runTool(page, 'Encode', '\u0000')).toBe('1');
+  expect(await runTool(page, 'Decode', '1')).toBe('\u0000');
+  expect(await runTool(page, 'Encode', '\u0000\u0000')).toBe('11');
+  expect(await runTool(page, 'Encode', '\u0000A')).toBe('128');
+  expect(await runTool(page, 'Decode', '128')).toBe('\u0000A');
+
+  expect(await runTool(page, 'Encode', '🔥')).toBe('79jdWt');
+  expect(await runTool(page, 'Decode', '79jdWt')).toBe('🔥');
+  expect(await runTool(page, 'Encode', '')).toBe('');
+  expect(await runTool(page, 'Decode', '')).toBe('');
+
+  await expectFailure(page, 'Decode', '0OIl');
+
+  const finalInput = 'a b\tc\nd';
+  const finalExpected = base58Expected(finalInput);
+  expect(await runTool(page, 'Encode', finalInput)).toBe(finalExpected);
+  expect(await runTool(page, 'Decode', finalExpected)).toBe(finalInput);
+  expect(await runTool(page, 'Encode', finalInput)).toBe(finalExpected);
+
+  await expectClipboard(context, page, finalExpected);
+  await expectDownload(page, 'base58-export.txt', finalExpected);
+  await verifyCommonWorkspace(page, 'base58', {
+    action: 'Encode',
+    input: finalInput,
+    expected: finalExpected,
+    filename: 'base58-export.txt',
+  });
+  expect(errors).toEqual([]);
+});
