@@ -38,8 +38,17 @@ export function parseHttpHeaders(rawHeaders, maskSensitive = true) {
       ) {
         const parts = value.split(' ');
         value = parts.length > 1 ? `${parts[0]} ••••••••` : '••••••••';
-      } else if (lowerName === 'cookie' || lowerName === 'set-cookie') {
+      } else if (lowerName === 'cookie') {
+        // A Cookie header contains name=value pairs only; mask every value.
         value = value.replace(/=([^;]+)/g, '=••••••••');
+      } else if (lowerName === 'set-cookie') {
+        // A Set-Cookie header has one pair followed by attributes such as
+        // Path=/ and SameSite=Strict, which are not secrets.
+        const [pair, ...attributes] = value.split(';');
+        value = [
+          pair.replace(/=([^;]+)/g, '=••••••••'),
+          ...attributes.map((attribute) => attribute.trim()),
+        ].join('; ');
       }
     }
 

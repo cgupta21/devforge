@@ -477,3 +477,116 @@ test('HTTP Status Reference searches RFC 9110 records and filters categories', a
   await expectLocalOnly(page, requests);
   expect(errors).toEqual([]);
 });
+
+test('HTTP Header Inspector preserves duplicates and masks sensitive values', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'http-header-inspector',
+  );
+  const requests = watchRequests(page);
+
+  const rawHeaders = [
+    'Content-Type: application/json; charset=utf-8',
+    'Cache-Control: public, max-age=3600, must-revalidate',
+    'Strict-Transport-Security: max-age=31536000; includeSubDomains',
+    "Content-Security-Policy: default-src 'self'",
+    'Access-Control-Allow-Origin: https://devforge.local',
+    'X-Frame-Options: DENY',
+    'Authorization: Bearer my_secret_token_abc123',
+    'Cookie: session_id=xyz890; theme=dark',
+    'Set-Cookie: session_id=xyz890; Secure; HttpOnly; SameSite=Strict',
+    'Set-Cookie: consent=true; Path=/',
+    '# ignored comment',
+    'malformed header line',
+  ].join('\n');
+
+  const expected = {
+    count: 10,
+    headers: [
+      { name: 'Content-Type', value: 'application/json; charset=utf-8' },
+      {
+        name: 'Cache-Control',
+        value: 'public, max-age=3600, must-revalidate',
+      },
+      {
+        name: 'Strict-Transport-Security',
+        value: 'max-age=31536000; includeSubDomains',
+      },
+      {
+        name: 'Content-Security-Policy',
+        value: "default-src 'self'",
+      },
+      {
+        name: 'Access-Control-Allow-Origin',
+        value: 'https://devforge.local',
+      },
+      { name: 'X-Frame-Options', value: 'DENY' },
+      { name: 'Authorization', value: 'Bearer ••••••••' },
+      { name: 'Cookie', value: 'session_id=••••••••; theme=••••••••' },
+      {
+        name: 'Set-Cookie',
+        value: 'session_id=••••••••; Secure; HttpOnly; SameSite=Strict',
+      },
+      { name: 'Set-Cookie', value: 'consent=••••••••; Path=/' },
+    ],
+    explanations: {
+      'Cache-Control':
+        'Directives for caching mechanisms in requests and responses.',
+      'Strict-Transport-Security':
+        'Enforces encrypted HTTPS connections and resists SSL stripping attacks.',
+      'Content-Security-Policy':
+        'Restricts domains from which assets (scripts, images, styles) can be loaded.',
+      'Access-Control-Allow-Origin':
+        'CORS header declaring which origins can access the resource.',
+      'X-Frame-Options':
+        'Clickjacking protection indicating if browser can render page in a frame.',
+      'Set-Cookie':
+        'Transmits cookie from server to user agent. Kept separate per RFC 6265.',
+    },
+    notice:
+      'Sensitive credential values masked by default. Header inspection does not replace a complete security audit.',
+  };
+  const expectedJson = JSON.stringify(expected, null, 2);
+
+  expect(await runTool(page, 'Inspect Headers', rawHeaders)).toBe(expectedJson);
+  await expect(page.locator('.net-summary-item')).toHaveCount(4);
+  await expect(page.locator('.net-summary-table')).toHaveCount(0);
+
+  const unmasked = await runTool(page, 'Inspect Headers', rawHeaders, {
+    maskSecrets: false,
+  });
+  expect(unmasked).toContain('Bearer my_secret_token_abc123');
+  expect(unmasked).toContain('session_id=xyz890; theme=dark');
+  expect(unmasked).toContain('consent=true; Path=/');
+  expect(unmasked).not.toContain('••••••••');
+
+  const crlf = await runTool(
+    page,
+    'Inspect Headers',
+    'Host: devforge.local\r\nAccept: */*\r\n',
+  );
+  expect(JSON.parse(crlf).headers).toEqual([
+    { name: 'Host', value: 'devforge.local' },
+    { name: 'Accept', value: '*/*' },
+  ]);
+
+  await expectFailure(page, 'Inspect Headers', '');
+  await expectFailure(page, 'Inspect Headers', '   ');
+
+  expect(
+    await runTool(page, 'Inspect Headers', rawHeaders, { maskSecrets: true }),
+  ).toBe(expectedJson);
+  await expectClipboard(context, page, expectedJson);
+  await expectDownload(page, 'http-header-inspector-export.json', expectedJson);
+  await verifyCommonWorkspace(page, 'http-header-inspector', {
+    action: 'Inspect Headers',
+    input: rawHeaders,
+    defaults: { maskSecrets: true },
+    alternateOptions: { maskSecrets: false },
+    expected: expectedJson,
+    filename: 'http-header-inspector-export.json',
+  });
+  await expectLocalOnly(page, requests);
+  expect(errors).toEqual([]);
+});

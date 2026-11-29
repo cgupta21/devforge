@@ -1981,3 +1981,17 @@ test('Networking repair: cURL Converter UTF-8 Basic auth', () => {
     `Basic ${Buffer.from('café:sécret', 'utf8').toString('base64')}`,
   );
 });
+
+test('Networking repair: header masking preserves Set-Cookie attributes', () => {
+  const value = run(
+    'http-header-inspector',
+    'Set-Cookie: session_id=xyz890; Secure; Path=/; SameSite=Strict\nCookie: a=1; b=2',
+    'Inspect Headers',
+  );
+  const parsed = JSON.parse(value);
+  assert.equal(
+    parsed.headers[0].value,
+    'session_id=••••••••; Secure; Path=/; SameSite=Strict',
+  );
+  assert.equal(parsed.headers[1].value, 'a=••••••••; b=••••••••');
+});
