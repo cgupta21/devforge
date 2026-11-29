@@ -497,3 +497,128 @@ test('JSON to YAML preserves types, Unicode, escaping and indentation', async (t
   await expectLocalOnly(page, requests);
   expect(errors).toEqual([]);
 });
+
+test('YAML to JSON parses safe documents and rejects duplicate keys and alias bombs', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'yaml-to-json',
+  );
+  const requests = watchRequests(page);
+
+  const basicInput =
+    'project: DevForge\nversion: 2.0\nserver:\n  host: localhost\n  port: 8080\nenabled: true\ntags:\n  - alpha\n  - beta\nempty: null\nunicode: "Zoë 🚀"';
+  const finalParsed = `{
+  "project": "DevForge",
+  "version": 2,
+  "server": {
+    "host": "localhost",
+    "port": 8080
+  },
+  "enabled": true,
+  "tags": [
+    "alpha",
+    "beta"
+  ],
+  "empty": null,
+  "unicode": "Zoë 🚀"
+}`;
+  expect(
+    await runTool(page, 'Convert to JSON', basicInput, { indent: '2' }),
+  ).toBe(finalParsed);
+
+  expect(
+    await runTool(
+      page,
+      'Convert to JSON',
+      'project: DevForge\nversion: 2.0\nenabled: true',
+      { indent: 'Compact' },
+    ),
+  ).toBe('{"project":"DevForge","version":2,"enabled":true}');
+  expect(
+    await runTool(
+      page,
+      'Convert to JSON',
+      'project: DevForge\nserver:\n  host: localhost\n  ports:\n    - 8080\n    - 8081',
+      { indent: '4' },
+    ),
+  ).toBe(`{
+    "project": "DevForge",
+    "server": {
+        "host": "localhost",
+        "ports": [
+            8080,
+            8081
+        ]
+    }
+}`);
+
+  const unsafeInput =
+    'text: |-\n  line one\n  line two\nquoted: "a: b # comment"\nemptyObject: {}\nemptyArray: []\nbig: "9007199254740995"\n__proto__: safe\nconstructor: safe\nscript: "alert(1)"';
+  expect(await runTool(page, 'Convert to JSON', unsafeInput, { indent: '2' }))
+    .toBe(`{
+  "text": "line one\\nline two",
+  "quoted": "a: b # comment",
+  "emptyObject": {},
+  "emptyArray": [],
+  "big": "9007199254740995",
+  "__proto__": "safe",
+  "constructor": "safe",
+  "script": "alert(1)"
+}`);
+  expect(
+    await page.evaluate(() =>
+      Object.prototype.hasOwnProperty.call(Object.prototype, 'safe'),
+    ),
+  ).toBe(false);
+
+  expect(
+    await runTool(
+      page,
+      'Convert to JSON',
+      'defaults: &defaults\n  host: localhost\ncopy: *defaults',
+      { indent: '2' },
+    ),
+  ).toBe(`{
+  "defaults": {
+    "host": "localhost"
+  },
+  "copy": {
+    "host": "localhost"
+  }
+}`);
+
+  const aliasBomb =
+    'anchor: &a [one, two]\n' +
+    Array.from({ length: 101 }, (_, index) => `k${index}: *a`).join('\n');
+  await expectFailure(page, 'Convert to JSON', aliasBomb, { indent: '2' });
+  await expectFailure(page, 'Convert to JSON', 'name: first\nname: last', {
+    indent: '2',
+  });
+  await expectFailure(page, 'Convert to JSON', 'project: [\n  - broken', {
+    indent: '2',
+  });
+  await expectFailure(page, 'Convert to JSON', '   ', { indent: '2' });
+  await setOptions(page, { indent: '2' });
+
+  expect(
+    await runTool(page, 'Convert to JSON', basicInput, { indent: '2' }),
+  ).toBe(finalParsed);
+  await expect(page.locator('.net-summary-item')).toHaveCount(7);
+  await expect(page.locator('.net-summary-item').first()).toContainText(
+    'DevForge',
+  );
+  await expectClipboard(context, page, finalParsed);
+  await expectDownload(page, 'yaml-to-json-export.json', finalParsed);
+  await verifyCommonWorkspace(page, 'yaml-to-json', {
+    action: 'Convert to JSON',
+    input: basicInput,
+    options: { indent: '2' },
+    defaults: { indent: '2' },
+    alternateOptions: { indent: 'Compact' },
+    expected: finalParsed,
+    filename: 'yaml-to-json-export.json',
+  });
+  await expectLocalOnly(page, requests);
+  expect(errors).toEqual([]);
+});
