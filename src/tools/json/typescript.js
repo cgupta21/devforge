@@ -4,6 +4,8 @@
  * union types, and property escaping.
  */
 
+const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
+
 export function isValidJsIdentifier(name) {
   return /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(name);
 }
@@ -81,7 +83,7 @@ export function generateTypeScriptInterfaces(data, rootName = 'RootObject') {
       for (const [key, count] of allKeys.entries()) {
         const optional = count < data.length;
         // Find first defined value to infer type
-        const sampleVal = data.find((d) => d && key in d)?.[key];
+        const sampleVal = data.find((d) => d && hasOwn(d, key))?.[key];
         const type = inferType(sampleVal, key);
         mergedFields.set(key, { type, optional });
       }
