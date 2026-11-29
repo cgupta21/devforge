@@ -670,6 +670,12 @@ test('aes-decrypt authenticates independent envelopes and rejects tampering', as
   await page.locator('#ad-run').click();
   await expect(status).toContainText('Error: Untrusted envelope');
 
+  await envelopeInput.fill(
+    JSON.stringify({ ...envelope, version: 2 }, null, 2),
+  );
+  await page.locator('#ad-run').click();
+  await expect(status).toContainText('Error: Unsupported envelope format');
+
   await envelopeInput.fill('{not valid json');
   await page.locator('#ad-run').click();
   await expect(status).toContainText('Error: Malformed input JSON');
