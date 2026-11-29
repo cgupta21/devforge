@@ -210,6 +210,17 @@ const CONVERSION_ACTION_MAP = {
   'xml-to-json': { 'Convert to JSON': 'Convert' },
   'number-base': { 'Convert Base': 'Convert' },
 };
+const BASE_LABELS = {
+  2: '2 (Binary)',
+  8: '8 (Octal)',
+  10: '10 (Decimal)',
+  16: '16 (Hexadecimal)',
+};
+const baseChoices = () =>
+  Array.from({ length: 35 }, (_, index) => index + 2).map(
+    (base) => BASE_LABELS[base] || String(base),
+  );
+
 const CONVERSION_OPTIONS = {
   'json-to-csv': [
     {
@@ -314,26 +325,14 @@ const CONVERSION_OPTIONS = {
       id: 'fromBase',
       label: 'From Base',
       type: 'select',
-      choices: [
-        '10 (Decimal)',
-        '2 (Binary)',
-        '8 (Octal)',
-        '16 (Hexadecimal)',
-        '36',
-      ],
+      choices: baseChoices(),
       default: '10 (Decimal)',
     },
     {
       id: 'toBase',
       label: 'To Base',
       type: 'select',
-      choices: [
-        '2 (Binary)',
-        '8 (Octal)',
-        '10 (Decimal)',
-        '16 (Hexadecimal)',
-        '36',
-      ],
+      choices: baseChoices(),
       default: '16 (Hexadecimal)',
     },
     {

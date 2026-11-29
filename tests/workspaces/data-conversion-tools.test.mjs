@@ -1039,3 +1039,214 @@ test('XML to JSON preserves attributes and strings while rejecting unsafe XML', 
   await expectLocalOnly(page, requests);
   expect(errors).toEqual([]);
 });
+
+test('Number Base Converter uses BigInt precision across all bases 2-36', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'number-base',
+  );
+  const requests = watchRequests(page);
+
+  const finalInput = '9007199254740995';
+  const finalParsed = `{
+  "input": "9007199254740995",
+  "fromBase": 10,
+  "toBase": 16,
+  "result": "20000000000003",
+  "representations": {
+    "binary": "100000000000000000000000000000000000000000000000000011",
+    "octal": "400000000000000003",
+    "decimal": "9007199254740995",
+    "hexadecimal": "20000000000003",
+    "base36": "2GOSA7PA2GZ"
+  }
+}`;
+  expect(
+    await runTool(page, 'Convert Base', finalInput, {
+      fromBase: '10 (Decimal)',
+      toBase: '16 (Hexadecimal)',
+      uppercase: true,
+    }),
+  ).toBe(finalParsed);
+
+  expect(
+    await runTool(page, 'Convert Base', '-255', {
+      fromBase: '10 (Decimal)',
+      toBase: '16 (Hexadecimal)',
+      uppercase: true,
+    }),
+  ).toBe(`{
+  "input": "-255",
+  "fromBase": 10,
+  "toBase": 16,
+  "result": "-FF",
+  "representations": {
+    "binary": "-11111111",
+    "octal": "-377",
+    "decimal": "-255",
+    "hexadecimal": "-FF",
+    "base36": "-73"
+  }
+}`);
+  expect(
+    await runTool(page, 'Convert Base', 'ff', {
+      fromBase: '16 (Hexadecimal)',
+      toBase: '2 (Binary)',
+      uppercase: false,
+    }),
+  ).toBe(`{
+  "input": "ff",
+  "fromBase": 16,
+  "toBase": 2,
+  "result": "11111111",
+  "representations": {
+    "binary": "11111111",
+    "octal": "377",
+    "decimal": "255",
+    "hexadecimal": "ff",
+    "base36": "73"
+  }
+}`);
+  expect(
+    await runTool(page, 'Convert Base', 'zz', {
+      fromBase: '36',
+      toBase: '10 (Decimal)',
+      uppercase: true,
+    }),
+  ).toBe(`{
+  "input": "zz",
+  "fromBase": 36,
+  "toBase": 10,
+  "result": "1295",
+  "representations": {
+    "binary": "10100001111",
+    "octal": "2417",
+    "decimal": "1295",
+    "hexadecimal": "50F",
+    "base36": "ZZ"
+  }
+}`);
+  // Every base from 2 through 36 is reachable from the shared workspace.
+  expect(
+    await runTool(page, 'Convert Base', '102', {
+      fromBase: '3',
+      toBase: '10 (Decimal)',
+      uppercase: true,
+    }),
+  ).toBe(`{
+  "input": "102",
+  "fromBase": 3,
+  "toBase": 10,
+  "result": "11",
+  "representations": {
+    "binary": "1011",
+    "octal": "13",
+    "decimal": "11",
+    "hexadecimal": "B",
+    "base36": "B"
+  }
+}`);
+  expect(
+    await runTool(page, 'Convert Base', '007', {
+      fromBase: '10 (Decimal)',
+      toBase: '2 (Binary)',
+      uppercase: true,
+    }),
+  ).toBe(`{
+  "input": "007",
+  "fromBase": 10,
+  "toBase": 2,
+  "result": "111",
+  "representations": {
+    "binary": "111",
+    "octal": "7",
+    "decimal": "7",
+    "hexadecimal": "7",
+    "base36": "7"
+  }
+}`);
+  expect(
+    await runTool(page, 'Convert Base', '0', {
+      fromBase: '10 (Decimal)',
+      toBase: '16 (Hexadecimal)',
+      uppercase: true,
+    }),
+  ).toBe(`{
+  "input": "0",
+  "fromBase": 10,
+  "toBase": 16,
+  "result": "0",
+  "representations": {
+    "binary": "0",
+    "octal": "0",
+    "decimal": "0",
+    "hexadecimal": "0",
+    "base36": "0"
+  }
+}`);
+
+  await expectFailure(page, 'Convert Base', '102', {
+    fromBase: '2 (Binary)',
+    toBase: '10 (Decimal)',
+    uppercase: true,
+  });
+  await expectFailure(page, 'Convert Base', '12g', {
+    fromBase: '16 (Hexadecimal)',
+    toBase: '10 (Decimal)',
+    uppercase: true,
+  });
+  await expectFailure(page, 'Convert Base', '   ', {
+    fromBase: '10 (Decimal)',
+    toBase: '16 (Hexadecimal)',
+    uppercase: true,
+  });
+
+  await setOptions(page, {
+    fromBase: '10 (Decimal)',
+    toBase: '2 (Binary)',
+    uppercase: true,
+  });
+  await page.locator('#swap').click();
+  await expect(page.locator('#opt-fromBase')).toHaveValue('2 (Binary)');
+  await expect(page.locator('#opt-toBase')).toHaveValue('10 (Decimal)');
+  await expect(page.locator('#status')).toContainText('Bases swapped');
+  await expect(page.locator('#output')).toHaveValue('');
+  await page.locator('#reset').click();
+  await setOptions(page, {
+    fromBase: '10 (Decimal)',
+    toBase: '16 (Hexadecimal)',
+    uppercase: true,
+  });
+
+  expect(
+    await runTool(page, 'Convert Base', finalInput, {
+      fromBase: '10 (Decimal)',
+      toBase: '16 (Hexadecimal)',
+      uppercase: true,
+    }),
+  ).toBe(finalParsed);
+  await expect(page.locator('.net-summary-item')).toHaveCount(5);
+  await expectClipboard(context, page, finalParsed);
+  await expectDownload(page, 'number-base-export.json', finalParsed);
+  await verifyCommonWorkspace(page, 'number-base', {
+    action: 'Convert Base',
+    input: finalInput,
+    options: {
+      fromBase: '10 (Decimal)',
+      toBase: '16 (Hexadecimal)',
+      uppercase: true,
+    },
+    defaults: {
+      fromBase: '10 (Decimal)',
+      toBase: '16 (Hexadecimal)',
+      uppercase: true,
+    },
+    alternateOptions: { uppercase: false },
+    expected: finalParsed,
+    filename: 'number-base-export.json',
+    expectSwap: true,
+  });
+  await expectLocalOnly(page, requests);
+  expect(errors).toEqual([]);
+});
