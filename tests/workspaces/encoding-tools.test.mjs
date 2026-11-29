@@ -771,3 +771,94 @@ test('utf8 inspector reports independent code points, bytes and graphemes', asyn
   });
   expect(errors).toEqual([]);
 });
+
+test('url distinguishes component, full URI and form encoding', async (t) => {
+  const { page, context, errors } = await openWorkspace(t, session, 'url');
+  const component = 'Component (encodeURIComponent)';
+  const fullUri = 'Full URI (encodeURI)';
+
+  const componentInput = 'a b&c=1';
+  const componentExpected = 'a%20b%26c%3D1';
+  const formExpected = new URLSearchParams({ q: componentInput }).toString();
+  expect(formExpected).toBe('q=a+b%26c%3D1');
+  expect(componentExpected).not.toBe(formExpected.slice(2));
+  expect(
+    await runTool(page, 'Encode', componentInput, { mode: component }),
+  ).toBe(componentExpected);
+  expect(await runTool(page, 'Encode', componentInput, { mode: fullUri })).toBe(
+    'a%20b&c=1',
+  );
+  expect(
+    await runTool(page, 'Decode', componentExpected, { mode: component }),
+  ).toBe(componentInput);
+  expect(await runTool(page, 'Decode', 'a+b%20c', { mode: component })).toBe(
+    'a+b c',
+  );
+  expect(
+    await runTool(page, 'Decode', 'https://example.com/?q=a%20b%26c%3D1', {
+      mode: fullUri,
+    }),
+  ).toBe('https://example.com/?q=a b%26c%3D1');
+
+  const uriInput = 'https://example.com/a path?q=hello world&tag=🔥';
+  const uriExpected =
+    'https://example.com/a%20path?q=hello%20world&tag=%F0%9F%94%A5';
+  expect(await runTool(page, 'Encode', uriInput, { mode: fullUri })).toBe(
+    uriExpected,
+  );
+  expect(await runTool(page, 'Decode', uriExpected, { mode: fullUri })).toBe(
+    uriInput,
+  );
+  expect(await runTool(page, 'Encode', uriInput, { mode: component })).toBe(
+    'https%3A%2F%2Fexample.com%2Fa%20path%3Fq%3Dhello%20world%26tag%3D%F0%9F%94%A5',
+  );
+
+  expect(await runTool(page, 'Encode', 'café/🔥', { mode: component })).toBe(
+    'caf%C3%A9%2F%F0%9F%94%A5',
+  );
+  expect(await runTool(page, 'Encode', 'café/🔥', { mode: fullUri })).toBe(
+    'caf%C3%A9/%F0%9F%94%A5',
+  );
+  expect(await runTool(page, 'Encode', 'a b\tc\nd', { mode: component })).toBe(
+    'a%20b%09c%0Ad',
+  );
+  expect(await runTool(page, 'Encode', '\u0000', { mode: component })).toBe(
+    '%00',
+  );
+  expect(
+    await runTool(page, 'Decode', '%E4%BD%A0%E5%A5%BD%20%E2%9C%93', {
+      mode: component,
+    }),
+  ).toBe('你好 ✓');
+  expect(await runTool(page, 'Encode', '', { mode: component })).toBe('');
+  expect(await runTool(page, 'Decode', '', { mode: component })).toBe('');
+
+  await expectFailure(page, 'Decode', '%E0%A4%A', { mode: component });
+  await expectFailure(page, 'Decode', '%ZZ', { mode: fullUri });
+
+  const finalInput = 'https://example.com/?q=DevForge 2026 & tag=🔥';
+  const finalExpected =
+    'https%3A%2F%2Fexample.com%2F%3Fq%3DDevForge%202026%20%26%20tag%3D%F0%9F%94%A5';
+  expect(await runTool(page, 'Encode', finalInput, { mode: component })).toBe(
+    finalExpected,
+  );
+  expect(
+    await runTool(page, 'Decode', finalExpected, { mode: component }),
+  ).toBe(finalInput);
+  expect(await runTool(page, 'Encode', finalInput, { mode: component })).toBe(
+    finalExpected,
+  );
+
+  await expectClipboard(context, page, finalExpected);
+  await expectDownload(page, 'url-export.txt', finalExpected);
+  await verifyCommonWorkspace(page, 'url', {
+    action: 'Encode',
+    input: finalInput,
+    options: { mode: component },
+    defaults: { mode: component },
+    alternateOptions: { mode: fullUri },
+    expected: finalExpected,
+    filename: 'url-export.txt',
+  });
+  expect(errors).toEqual([]);
+});
