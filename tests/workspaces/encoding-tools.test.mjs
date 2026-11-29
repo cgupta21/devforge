@@ -623,3 +623,60 @@ test('unicode converts code points and escapes without executing them', async (t
   });
   expect(errors).toEqual([]);
 });
+
+test('html entities encode safely and decode as inert text', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'html-entities',
+  );
+  const sample = '<div class="brand">DevForge & Tools</div>';
+  expect(
+    await runTool(page, 'Encode', sample, { mode: 'Special Characters' }),
+  ).toBe('&lt;div class=&quot;brand&quot;&gt;DevForge &amp; Tools&lt;/div&gt;');
+  expect(
+    await runTool(page, 'Encode', 'A&<🔥', {
+      mode: 'All Characters (Numeric)',
+    }),
+  ).toBe('&#65;&#38;&#60;&#128293;');
+  expect(await runTool(page, 'Encode', '')).toBe('');
+
+  const decodedEntities =
+    '&amp; &lt; &gt; &quot; &#39; &apos; &nbsp; &copy; &reg; &trade; &euro; &#x1F525; &#128293;';
+  const decodedExpected = `& < > " ' ' ${String.fromCharCode(160)} © ® ™ € 🔥 🔥`;
+  expect(await runTool(page, 'Decode', decodedEntities, {})).toBe(
+    decodedExpected,
+  );
+  expect(await runTool(page, 'Decode', '&bogus; keep', {})).toBe(
+    '&bogus; keep',
+  );
+  expect(await runTool(page, 'Decode', '', {})).toBe('');
+
+  const attack = '&lt;img src=x onerror=window.__dfXss=1&gt;';
+  const inert = '<img src=x onerror=window.__dfXss=1>';
+  expect(await runTool(page, 'Decode', attack, {})).toBe(inert);
+  expect(await page.locator('#output').inputValue()).toBe(inert);
+  expect(await page.locator('#output').innerHTML()).not.toContain('<img');
+  expect(await page.locator('img[src="x"]').count()).toBe(0);
+  expect(await page.evaluate(() => window.__dfXss)).toBeUndefined();
+
+  const finalInput = sample;
+  const finalExpected =
+    '&lt;div class=&quot;brand&quot;&gt;DevForge &amp; Tools&lt;/div&gt;';
+  expect(
+    await runTool(page, 'Encode', finalInput, { mode: 'Special Characters' }),
+  ).toBe(finalExpected);
+
+  await expectClipboard(context, page, finalExpected);
+  await expectDownload(page, 'html-entities-export.html', finalExpected);
+  await verifyCommonWorkspace(page, 'html-entities', {
+    action: 'Encode',
+    input: finalInput,
+    options: { mode: 'Special Characters' },
+    defaults: { mode: 'Special Characters' },
+    alternateOptions: { mode: 'All Characters (Numeric)' },
+    expected: finalExpected,
+    filename: 'html-entities-export.html',
+  });
+  expect(errors).toEqual([]);
+});
