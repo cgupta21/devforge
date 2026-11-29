@@ -3888,3 +3888,249 @@ footer {
   font-size: 13px;
   line-height: 1.55;
 }
+
+/* ==========================================================================
+   Phase 16: Security Workspaces
+   ========================================================================== */
+.security-workspace {
+  align-items: start;
+}
+
+.sec-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sec-kicker {
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  font-weight: 700;
+  color: var(--bright);
+}
+
+.sec-heading h2 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.25;
+  color: var(--text-bright);
+}
+
+.sec-notice {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--deep-emerald);
+  border-radius: var(--radius-sm);
+  background: rgba(23, 74, 53, 0.16);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.sec-notice.is-warn {
+  border-left-color: var(--bright);
+  background: rgba(163, 28, 27, 0.14);
+}
+
+.sec-controls,
+.sec-preview {
+  gap: 12px;
+}
+
+.sec-field {
+  min-width: 0;
+}
+
+.sec-field textarea,
+.sec-field input,
+.sec-field select,
+.sec-output {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sec-field textarea {
+  resize: vertical;
+  font-family: var(--font-mono, Consolas, monospace);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.sec-hint {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.sec-secret-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.sec-secret-row input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono, Consolas, monospace);
+}
+
+.sec-toggle {
+  flex: 0 0 auto;
+  min-width: 64px;
+}
+
+.sec-actions,
+.sec-inline-actions,
+.sec-output-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.sec-actions {
+  margin-top: 2px;
+}
+
+.sec-output-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.sec-output-title {
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.sec-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  font-weight: 700;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.sec-badge.is-ok {
+  border-color: var(--deep-emerald);
+  color: var(--green);
+  background: rgba(23, 74, 53, 0.2);
+}
+
+.sec-badge.is-warn {
+  border-color: var(--bright);
+  color: var(--bright);
+  background: rgba(163, 28, 27, 0.16);
+}
+
+.sec-output {
+  min-height: 180px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono, Consolas, monospace);
+  font-size: 12px;
+  line-height: 1.55;
+  resize: vertical;
+  white-space: pre;
+  overflow: auto;
+  tab-size: 2;
+}
+
+.sec-key {
+  min-height: 140px;
+  word-break: break-all;
+  white-space: pre-wrap;
+}
+
+.sec-output:focus-visible,
+.sec-field input:focus-visible,
+.sec-field textarea:focus-visible,
+.sec-field select:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: 2px;
+}
+
+.sec-status {
+  min-height: 18px;
+  margin: 0;
+}
+
+.sec-meter {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+}
+
+.sec-meter span {
+  display: block;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+.sec-meter.score-1 span:nth-child(-n + 1),
+.sec-meter.score-2 span:nth-child(-n + 2) {
+  background: var(--bright);
+}
+
+.sec-meter.score-3 span:nth-child(-n + 3) {
+  background: #b7791f;
+}
+
+.sec-meter.score-4 span:nth-child(-n + 4) {
+  background: var(--green);
+}
+
+.sec-operation-fields[hidden] {
+  display: none !important;
+}
+
+.light .sec-output {
+  background: #ffffff;
+  color: #171717;
+}
+
+.light .sec-notice {
+  background: rgba(23, 74, 53, 0.08);
+}
+
+.light .sec-notice.is-warn {
+  background: rgba(163, 28, 27, 0.08);
+}
+
+.light .sec-badge.is-ok {
+  color: #17653a;
+}
+
+@media (max-width: 860px) {
+  .security-workspace {
+    grid-template-columns: 1fr;
+    padding: 12px;
+  }
+
+  .sec-output {
+    min-height: 150px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sec-meter span {
+    transition: none;
+  }
+}

@@ -13,6 +13,10 @@ import {
   mountVisualTool,
 } from './components/previews/visual-workspace.js';
 import {
+  isSecurityTool,
+  mountSecurityTool,
+} from './components/previews/security-workspace.js';
+import {
   formatBytes,
   copyToClipboard,
   downloadFile,
@@ -542,21 +546,24 @@ function openTool(t) {
   nav();
 
   const isFav = favorites.includes(t.id);
-  const usesDedicatedWorkspace = [
-    'qr-generator',
-    'password',
-    'token',
-    'nanoid',
-    'secure-random',
-    'lorem-ipsum',
-    'uuid',
-    'css-gradient',
-    'box-shadow',
-    'border-radius',
-    'color-converter',
-    'color-palette',
-    'contrast-checker',
-  ].includes(t.id);
+  const usesSecurityWorkspace = isSecurityTool(t.id);
+  const usesDedicatedWorkspace =
+    usesSecurityWorkspace ||
+    [
+      'qr-generator',
+      'password',
+      'token',
+      'nanoid',
+      'secure-random',
+      'lorem-ipsum',
+      'uuid',
+      'css-gradient',
+      'box-shadow',
+      'border-radius',
+      'color-converter',
+      'color-palette',
+      'contrast-checker',
+    ].includes(t.id);
 
   const actionButtons = t.actions
     .map(
@@ -732,6 +739,11 @@ ${
     $('#tool-fav').innerHTML = nowFav ? icons.star : icons.starOutline;
     nav();
   };
+
+  if (usesSecurityWorkspace) {
+    mountSecurityTool($('#interactive-container'), t);
+    return;
+  }
 
   if (usesDedicatedWorkspace) {
     mountVisualTool($('#interactive-container'), t);
