@@ -166,6 +166,151 @@ const encodingOptions = (id) => ENCODING_OPTIONS[id] || [];
 const encodingAction = (id, action) =>
   ENCODING_ACTION_MAP[id]?.[action] || action;
 
+const NETWORKING_TOOL_IDS = new Set([
+  'http-request-builder',
+  'curl-converter',
+  'http-status-reference',
+  'http-header-inspector',
+  'user-agent-parser',
+  'ip-cidr-calculator',
+  'url-parser',
+  'query-string',
+]);
+// Code-generation tools keep dual editors; the others get an additional
+// structured panel so multi-value network results stay readable.
+const NETWORKING_STRUCTURED_TOOL_IDS = new Set([
+  'http-status-reference',
+  'http-header-inspector',
+  'user-agent-parser',
+  'ip-cidr-calculator',
+  'url-parser',
+  'query-string',
+]);
+const isNetworkingTool = (id) => NETWORKING_TOOL_IDS.has(id);
+const hasNetworkingSummary = (id) => NETWORKING_STRUCTURED_TOOL_IDS.has(id);
+
+function networkingValueText(value) {
+  if (value === null || value === undefined) return '(none)';
+  if (typeof value === 'object') return JSON.stringify(value, null, 2);
+  return String(value);
+}
+
+function renderNetworkingSummary(container, resultText) {
+  container.innerHTML = '';
+  if (!resultText || !resultText.trim()) return;
+
+  let data;
+  try {
+    data = JSON.parse(resultText);
+  } catch {
+    return;
+  }
+
+  const summary = document.createElement('div');
+  summary.className = 'net-summary';
+  const heading = document.createElement('h2');
+  heading.className = 'net-summary-title';
+  heading.textContent = 'Structured Result';
+  summary.appendChild(heading);
+
+  const addCopyButton = (parent, value, label) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'ghost net-summary-copy';
+    button.textContent = 'Copy';
+    button.title = `Copy ${label}`;
+    button.setAttribute('aria-label', `Copy ${label}`);
+    button.onclick = async () => {
+      const copied = await copyToClipboard(networkingValueText(value));
+      status(
+        copied
+          ? `Copied ${label}.`
+          : 'Copy failed. Check clipboard permissions.',
+        copied ? 'completed' : 'error',
+      );
+    };
+    parent.appendChild(button);
+  };
+
+  if (Array.isArray(data)) {
+    const empty = document.createElement('p');
+    empty.className = 'net-summary-empty';
+    empty.textContent = data.length ? '' : 'No matching records.';
+    if (!data.length) {
+      summary.appendChild(empty);
+      container.appendChild(summary);
+      return;
+    }
+    const keys = Array.from(
+      new Set(
+        data.flatMap((row) =>
+          row && typeof row === 'object' ? Object.keys(row) : [],
+        ),
+      ),
+    );
+    const scroll = document.createElement('div');
+    scroll.className = 'net-summary-scroll';
+    const table = document.createElement('table');
+    table.className = 'net-summary-table';
+    const thead = document.createElement('thead');
+    const headRow = document.createElement('tr');
+    for (const key of keys) {
+      const th = document.createElement('th');
+      th.scope = 'col';
+      th.textContent = key;
+      headRow.appendChild(th);
+    }
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+    const tbody = document.createElement('tbody');
+    data.forEach((row, index) => {
+      const tr = document.createElement('tr');
+      for (const key of keys) {
+        const td = document.createElement('td');
+        td.textContent = networkingValueText(row?.[key]);
+        tr.appendChild(td);
+      }
+      const actionCell = document.createElement('td');
+      addCopyButton(actionCell, row, `row ${index + 1}`);
+      tr.appendChild(actionCell);
+      tbody.appendChild(tr);
+    });
+    const actionHeader = document.createElement('th');
+    actionHeader.scope = 'col';
+    actionHeader.textContent = 'Action';
+    headRow.appendChild(actionHeader);
+    table.appendChild(tbody);
+    scroll.appendChild(table);
+    summary.appendChild(scroll);
+  } else if (data && typeof data === 'object') {
+    const grid = document.createElement('div');
+    grid.className = 'net-summary-grid';
+    for (const [key, value] of Object.entries(data)) {
+      const item = document.createElement('div');
+      item.className = 'net-summary-item';
+      item.setAttribute('role', 'group');
+      item.setAttribute('aria-label', key);
+      const label = document.createElement('span');
+      label.className = 'net-summary-label';
+      label.textContent = key.replace(/([A-Z])/g, ' $1');
+      const text = document.createElement('span');
+      text.className = 'net-summary-value';
+      text.textContent = networkingValueText(value);
+      item.append(label, text);
+      addCopyButton(item, value, key);
+      grid.appendChild(item);
+    }
+    summary.appendChild(grid);
+  } else {
+    const text = document.createElement('p');
+    text.className = 'net-summary-value';
+    text.textContent = networkingValueText(data);
+    summary.appendChild(text);
+  }
+
+  container.appendChild(summary);
+}
+
 document.addEventListener('visibilitychange', () => {
   document.documentElement.classList.toggle('page-hidden', document.hidden);
 });
@@ -870,7 +1015,7 @@ ${
     <label class="ghost file" title="Upload local file"><span class="btn-icon">${icons.upload}</span> Import<input id="file" type="file" hidden></label>
     <button id="clear" class="ghost" title="Clear inputs and outputs"><span class="btn-icon">${icons.clear}</span> Clear</button>
     ${isEncodingTool(t.id) ? '<button id="swap" class="ghost" title="Swap input and output values">⇄ Swap</button>' : ''}
-    ${isJsonTool(t.id) || isEncodingTool(t.id) ? '<button id="reset" class="ghost" title="Restore default options and clear results">Reset</button>' : ''}
+    ${isJsonTool(t.id) || isEncodingTool(t.id) || isNetworkingTool(t.id) ? '<button id="reset" class="ghost" title="Restore default options and clear results">Reset</button>' : ''}
   </div>
 </div>`
 }
@@ -963,7 +1108,8 @@ ${
   const outCursor = $('#out-cursor');
   const interactiveContainer = $('#interactive-container');
   const editorsArea = $('#editors-area');
-  const usesStaleProtection = isJsonTool(t.id) || isEncodingTool(t.id);
+  const usesStaleProtection =
+    isJsonTool(t.id) || isEncodingTool(t.id) || isNetworkingTool(t.id);
 
   function clearWorkspaceResult(
     message = 'Ready.',
@@ -1167,8 +1313,11 @@ ${
         const sortKeysEl = $('#opt-sortKeys');
         if (indentEl) indentEl.value = '2';
         if (sortKeysEl) sortKeysEl.checked = false;
-      } else if (isEncodingTool(t.id)) {
-        for (const opt of encodingOptions(t.id)) {
+      } else if (isEncodingTool(t.id) || isNetworkingTool(t.id)) {
+        const defaults = isEncodingTool(t.id)
+          ? encodingOptions(t.id)
+          : t.options || [];
+        for (const opt of defaults) {
           const el = $(`#opt-${opt.id}`);
           if (!el) continue;
           if (opt.type === 'checkbox') el.checked = Boolean(opt.default);
@@ -1398,6 +1547,9 @@ ${
             interactiveContainer.style.display = 'block';
           } else if (t.id === 'html-preview') {
             interactiveContainer.innerHTML = `<iframe sandbox="" class="preview-sandbox-iframe" srcdoc="${result.replace(/"/g, '&quot;')}"></iframe>`;
+            interactiveContainer.style.display = 'block';
+          } else if (isNetworkingTool(t.id) && hasNetworkingSummary(t.id)) {
+            renderNetworkingSummary(interactiveContainer, result);
             interactiveContainer.style.display = 'block';
           }
         }
