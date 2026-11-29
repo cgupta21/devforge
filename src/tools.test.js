@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import QRCode from 'qrcode';
 import { tools } from './tools.js';
 import { loadToolById } from './core/tool-loader.js';
 
@@ -2334,8 +2335,99 @@ test('Tool 97: QR Code Generator (SVG generation & error correction)', async () 
   await assert.rejects(async () => run('qr-generator', ''));
 });
 
+function buildQrPixels(text) {
+  const qr = QRCode.create(text, { errorCorrectionLevel: 'M' });
+  const scale = 4;
+  const quiet = 4;
+  const width = (qr.modules.size + quiet * 2) * scale;
+  const imageData = new Uint8ClampedArray(width * width * 4).fill(255);
+  for (let y = 0; y < qr.modules.size; y++) {
+    for (let x = 0; x < qr.modules.size; x++) {
+      if (!qr.modules.get(y, x)) continue;
+      const startY = (y + quiet) * scale;
+      const startX = (x + quiet) * scale;
+      for (let dy = 0; dy < scale; dy++) {
+        for (let dx = 0; dx < scale; dx++) {
+          const offset = ((startY + dy) * width + startX + dx) * 4;
+          imageData[offset] = 0;
+          imageData[offset + 1] = 0;
+          imageData[offset + 2] = 0;
+        }
+      }
+    }
+  }
+  return { imageData, width, height: width };
+}
+
 test('Tool 98: QR Code Reader (decoding & empty check)', async () => {
+  const pixels = buildQrPixels('DevForge-QR-42');
+  const decoded = JSON.parse(
+    await run(
+      'qr-reader',
+      'Loaded image: fixture.png',
+      'Decode QR Code',
+      pixels,
+    ),
+  );
+  assert.deepEqual(decoded, {
+    detected: true,
+    data: 'DevForge-QR-42',
+    location: {
+      topRightCorner: { x: 100, y: 16 },
+      topLeftCorner: { x: 16, y: 16 },
+      bottomRightCorner: { x: 100, y: 100 },
+      bottomLeftCorner: { x: 16, y: 100 },
+      topRightFinderPattern: { x: 86, y: 30 },
+      topLeftFinderPattern: { x: 30, y: 30 },
+      bottomLeftFinderPattern: { x: 30, y: 86 },
+      bottomRightAlignmentPattern: { x: 74, y: 74 },
+    },
+  });
+
+  const unicode = JSON.parse(
+    await run(
+      'qr-reader',
+      'Loaded image: unicode.png',
+      'Decode QR Code',
+      buildQrPixels('Café 東京 🚀'),
+    ),
+  );
+  assert.equal(unicode.data, 'Café 東京 🚀');
+  assert.deepEqual(unicode.location.topRightCorner, { x: 116, y: 16 });
+  assert.deepEqual(unicode.location.bottomRightCorner, { x: 116, y: 116 });
+
   await assert.rejects(async () => run('qr-reader', ''));
+  await assert.rejects(async () =>
+    run('qr-reader', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg=='),
+  );
+  await assert.rejects(async () =>
+    run('qr-reader', 'Loaded image: blank.png', 'Decode QR Code', {
+      imageData: new Uint8ClampedArray(4).fill(255),
+      width: 1,
+      height: 1,
+    }),
+  );
+  await assert.rejects(async () =>
+    run('qr-reader', '', 'Decode QR Code', {
+      imageData: new Uint8ClampedArray(4),
+      width: 0,
+      height: 1,
+    }),
+  );
+  await assert.rejects(async () =>
+    run('qr-reader', '', 'Decode QR Code', {
+      imageData: new Uint8ClampedArray(4),
+      width: 2,
+      height: 2,
+    }),
+  );
+  await assert.rejects(async () =>
+    run('qr-reader', '', 'Decode QR Code', {
+      imageData: new Uint8ClampedArray(16),
+      width: 2001,
+      height: 2001,
+    }),
+  );
 });
 
 test('Tool 99: .env File Editor (parsing, duplicate detection, .env.example, JSON)', () => {

@@ -269,9 +269,10 @@ export const allToolsMetadata = [
     name: 'QR Code Reader',
     category: 'Testing',
     symbol: '📷🔍',
-    desc: 'Decode QR codes from local image files or raw pixel buffers in the browser.',
+    desc: 'Decode QR codes from local image pixels extracted in the browser; images are never uploaded.',
     actions: ['Decode QR Code'],
-    example: 'Upload or drop a QR code image to decode content.',
+    example:
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHQAAAB0CAYAAABUmhYnAAAAAklEQVR4AewaftIAAAKjSURBVO3BQW7kQAwEwSxC//9yro88NSBIM14TjIg/WGMUa5RijVKsUYo1SrFGKdYoxRqlWKMUa5RijVKsUYo1SrFGKdYoxRrl4qEkfJNKl4QnVE6S8E0qTxRrlGKNUqxRLl6m8qYk3KHSJeFNKm9KwpuKNUqxRinWKBcfloQ7VN6k0iWhS0KnckcS7lD5pGKNUqxRijXKxR+n0iXhRGWyYo1SrFGKNcrFH5eEO5JwovKXFWuUYo1SrFEuPkzlk1S6JHQqXRLepPI/KdYoxRqlWKNcvCwJ35SETqVLQqfSJeGOJPzPijVKsUYp1igXD6n8JpVPUvlLijVKsUYp1igXDyWhUzlJwjepnKh0SehUTpLQqXRJuEPliWKNUqxRijVK/MGLkvAmlZMknKh0SXhC5SQJJyqfVKxRijVKsUaJP3ggCScqXRI6lZMknKi8KQknKnck4Q6VJ4o1SrFGKdYoFy9TuSMJJyp3JOEOlU7lJAmdyh0qn1SsUYo1SrFGiT/4oCR0Kl0S7lDpknCi0iXhDpWTJHQqdyShU3miWKMUa5RijXLxYSonKm9S6ZLQqXRJOElCp3KShN9UrFGKNUqxRrl4KAnfpPJNKneo/KZijVKsUYo1ysXLVN6UhDuS0Kl0SThR6ZLQqXQqXRJOVLokdCpPFGuUYo1SrFEuPiwJd6i8KQmdykkSOpUuCZ3KEypvKtYoxRqlWKNcDKPSJeEkCW9S6ZLwTcUapVijFGuUiz9O5USlS0KncodKl4QTlS4JJypPFGuUYo1SrFEuPkzlNyXhiSQ8kYRvKtYoxRqlWKNcvCwJ35SETuWJJHQqf0mxRinWKMUaJf5gjVGsUYo1SrFGKdYoxRqlWKMUa5RijVKsUYo1SrFGKdYoxRqlWKMUa5R/rzQE5Yaxp7oAAAAASUVORK5CYII=',
     options: [],
   },
   {

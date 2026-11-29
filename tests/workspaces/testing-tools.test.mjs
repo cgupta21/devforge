@@ -9,6 +9,7 @@
 import { before, test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { expect } from '@playwright/test';
+import QRCode from 'qrcode';
 import {
   openWorkspace,
   startWorkspaceBrowser,
@@ -95,7 +96,10 @@ async function expectLocalOnly(page, requests) {
       .filter((url) => !url.startsWith(location.origin)),
   );
   const external = [...requests, ...resources].filter(
-    (url) => !url.startsWith(session.origin) && !url.startsWith('data:'),
+    (url) =>
+      !url.startsWith(session.origin) &&
+      !url.startsWith('data:') &&
+      !url.startsWith('blob:'),
   );
   expect(external).toEqual([]);
 }
@@ -866,4 +870,150 @@ test('Mock Data Generator validates schemas and exports deterministic fixtures',
   expect(errors).toEqual([]);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await verifyWorkspaceLayouts(page, 'mock-data-generator', browserName);
+});
+
+test('QR Code Reader decodes imported images and data URLs locally', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'qr-reader',
+  );
+  const requests = watchRequests(page);
+  const normalize = (value) => value.replace(/\r\n/g, '\n');
+
+  await expect(page.locator('#file')).toHaveAttribute('accept', 'image/*');
+  await expect(
+    page.locator('button.run[data-action="Decode QR Code"]'),
+  ).toHaveCount(1);
+  await expect(page.locator('#reset')).toHaveCount(1);
+  await expectFailure(page, 'Decode QR Code', { input: '' });
+
+  const expectedFixture = {
+    detected: true,
+    data: 'DevForge-QR-42',
+    location: {
+      topRightCorner: { x: 100, y: 16 },
+      topLeftCorner: { x: 16, y: 16 },
+      bottomRightCorner: { x: 100, y: 100 },
+      bottomLeftCorner: { x: 16, y: 100 },
+      topRightFinderPattern: { x: 86, y: 30 },
+      topLeftFinderPattern: { x: 30, y: 30 },
+      bottomLeftFinderPattern: { x: 30, y: 86 },
+      bottomRightAlignmentPattern: { x: 74, y: 74 },
+    },
+  };
+  const expectedFixtureText = JSON.stringify(expectedFixture, null, 2);
+
+  await page.locator('#example').click();
+  await expect(page.locator('#input')).toHaveValue(/^data:image\/png;base64,/);
+  await expect(page.locator('#status')).toContainText(
+    'Input changed. Run the tool again.',
+  );
+  const exampleOutput = normalize(
+    await runTool(page, 'Decode QR Code', {
+      input: await page.locator('#input').inputValue(),
+    }),
+  );
+  expect(exampleOutput).toBe(expectedFixtureText);
+  expect(JSON.parse(exampleOutput)).toEqual(expectedFixture);
+  expect(
+    normalize(
+      await runTool(page, 'Decode QR Code', {
+        input: await page.locator('#input').inputValue(),
+      }),
+    ),
+  ).toBe(expectedFixtureText);
+  await expect(page.locator('#interactive-container')).toBeVisible();
+  await expect(page.locator('#interactive-container')).toContainText(
+    'Structured Result',
+  );
+  await expect(page.locator('#interactive-container')).toContainText(
+    'DevForge-QR-42',
+  );
+
+  const unicodeBuffer = await QRCode.toBuffer('Café 東京 🚀', {
+    type: 'png',
+    errorCorrectionLevel: 'M',
+    margin: 4,
+    scale: 4,
+    color: { dark: '#000000', light: '#FFFFFF' },
+  });
+  await page.locator('#file').setInputFiles({
+    name: 'unicode-qr.png',
+    mimeType: 'image/png',
+    buffer: unicodeBuffer,
+  });
+  await expect(page.locator('#status')).toContainText(
+    'Imported unicode-qr.png',
+  );
+  await expect(page.locator('#input')).toHaveValue(
+    /unicode-qr\.png \(132x132\)/,
+  );
+  const unicodeOutput = normalize(await runTool(page, 'Decode QR Code'));
+  const unicode = JSON.parse(unicodeOutput);
+  expect(unicode.detected).toBe(true);
+  expect(unicode.data).toBe('Café 東京 🚀');
+  expect(unicode.location).toEqual({
+    topRightCorner: { x: 116, y: 16 },
+    topLeftCorner: { x: 16, y: 16 },
+    bottomRightCorner: { x: 116, y: 116 },
+    bottomLeftCorner: { x: 16, y: 116 },
+    topRightFinderPattern: { x: 102, y: 30 },
+    topLeftFinderPattern: { x: 30, y: 30 },
+    bottomLeftFinderPattern: { x: 30, y: 102 },
+    bottomRightAlignmentPattern: { x: 90, y: 90 },
+  });
+
+  await page.locator('#input').fill('changed after decode');
+  await expect(page.locator('#status')).toContainText(
+    'Input changed. Run the tool again.',
+  );
+  await expect(page.locator('#output')).toHaveValue('');
+  await expectFailure(page, 'Decode QR Code', {
+    input: 'changed after decode',
+  });
+
+  const blankPng = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    'base64',
+  );
+  await page.locator('#file').setInputFiles({
+    name: 'blank.png',
+    mimeType: 'image/png',
+    buffer: blankPng,
+  });
+  await expect(page.locator('#status')).toContainText('Imported blank.png');
+  await page.locator('button.run[data-action="Decode QR Code"]').click();
+  await expect(page.locator('#status')).toContainText(
+    'Error: No QR code detected in the provided image buffer.',
+    { timeout: 15000 },
+  );
+  await expect(page.locator('#output')).toHaveValue('');
+
+  await page.locator('#file').setInputFiles({
+    name: 'notes.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('not an image'),
+  });
+  await expect(page.locator('#status')).toContainText('Select an image file.');
+
+  await page.locator('#clear').click();
+  await expect(page.locator('#input')).toHaveValue('');
+  await expect(page.locator('#output')).toHaveValue('');
+  await page.locator('#reset').click();
+  await expect(page.locator('#status')).toContainText('Defaults restored.');
+
+  await page.locator('#example').click();
+  const finalOutput = normalize(
+    await runTool(page, 'Decode QR Code', {
+      input: await page.locator('#input').inputValue(),
+    }),
+  );
+  expect(finalOutput).toBe(expectedFixtureText);
+  await expectClipboard(context, page, finalOutput);
+  await expectDownload(page, 'qr-reader-export.json', finalOutput);
+  await expectLocalOnly(page, requests);
+  expect(errors).toEqual([]);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await verifyWorkspaceLayouts(page, 'qr-reader', browserName);
 });

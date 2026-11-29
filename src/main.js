@@ -1270,7 +1270,7 @@ ${
   <div class="toolbar-secondary">
     <button id="example" class="ghost" title="Load sample input for this tool">Example</button>
     ${isDateTimeTool(t.id) && t.id !== 'date-difference' ? '<button id="now" class="ghost" title="Load current UTC time">Now</button>' : ''}
-    <label class="ghost file" title="Upload local file"><span class="btn-icon">${icons.upload}</span> Import<input id="file" type="file" hidden></label>
+    <label class="ghost file" title="Upload local file"><span class="btn-icon">${icons.upload}</span> Import<input id="file" type="file" hidden ${t.id === 'qr-reader' ? 'accept="image/*"' : ''}></label>
     <button id="clear" class="ghost" title="Clear inputs and outputs"><span class="btn-icon">${icons.clear}</span> Clear</button>
     ${isEncodingTool(t.id) ? '<button id="swap" class="ghost" title="Swap input and output values">⇄ Swap</button>' : t.id === 'number-base' ? '<button id="swap" class="ghost" title="Swap source and destination bases">⇄ Swap Bases</button>' : ''}
     ${isJsonTool(t.id) || isEncodingTool(t.id) || isNetworkingTool(t.id) || isConversionTool(t.id) || isCsvYamlTool(t.id) || isDateTimeTool(t.id) || isTestingTool(t.id) ? '<button id="reset" class="ghost" title="Restore default options and clear results">Reset</button>' : ''}
@@ -1298,7 +1298,7 @@ ${
     </div>
     <div class="editor-drop-zone">
       <div class="line-numbers" id="in-lines">1</div>
-      <textarea id="input" aria-label="Tool input" spellcheck="false" placeholder="${t.id === 'date-difference' ? 'Optional raw JSON with start/end, or two ISO dates…' : t.id === 'mime-inspector' ? 'Enter hex byte pairs, text:…, or import a binary file…' : t.id === 'cron-builder' ? 'Enter a five-field cron expression, for example 0 9 * * 1-5…' : t.id === 'mock-data-generator' ? 'Enter a JSON configuration with count, seed and schema…' : "Enter input data here or click 'Example' above…"}"></textarea>
+      <textarea id="input" aria-label="Tool input" spellcheck="false" placeholder="${t.id === 'date-difference' ? 'Optional raw JSON with start/end, or two ISO dates…' : t.id === 'mime-inspector' ? 'Enter hex byte pairs, text:…, or import a binary file…' : t.id === 'cron-builder' ? 'Enter a five-field cron expression, for example 0 9 * * 1-5…' : t.id === 'mock-data-generator' ? 'Enter a JSON configuration with count, seed and schema…' : t.id === 'qr-reader' ? 'Import a QR image or paste a data:image URL…' : "Enter input data here or click 'Example' above…"}"></textarea>
     </div>
     ${secondaryHtml}
     <div class="editor-foot">
@@ -1367,6 +1367,7 @@ ${
   const interactiveContainer = $('#interactive-container');
   const editorsArea = $('#editors-area');
   let importedBytes = null;
+  let importedQrPixels = null;
   const usesStaleProtection =
     isJsonTool(t.id) ||
     isEncodingTool(t.id) ||
@@ -1391,6 +1392,46 @@ ${
     interactiveContainer.style.display = 'none';
     editorsArea.style.display = 'grid';
     status(message, state, opType, opDetail);
+  }
+
+  function loadImageElement(src) {
+    return new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () =>
+        reject(new Error('The image could not be decoded.'));
+      image.src = src;
+    });
+  }
+
+  function extractImagePixels(image, label) {
+    const width = image.naturalWidth || image.width;
+    const height = image.naturalHeight || image.height;
+    if (!width || !height) {
+      throw new Error('The image has no usable dimensions.');
+    }
+    if (width * height > 4_000_000) {
+      throw new Error('Image exceeds the four-megapixel safety limit.');
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (!context) {
+      throw new Error('Canvas image extraction is unavailable.');
+    }
+    context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, width, height);
+    return { imageData: pixels.data, width, height, label };
+  }
+
+  async function prepareQrPixels() {
+    const text = input.value.trim();
+    if (importedQrPixels || !text.startsWith('data:image/')) return;
+    importedQrPixels = extractImagePixels(
+      await loadImageElement(text),
+      'data URL',
+    );
   }
 
   function applyJsonDocument(value) {
@@ -1472,6 +1513,7 @@ ${
     updateStats(input.value, inCount);
     updateCursorPos(input, inCursor);
     if (t.id === 'mime-inspector') importedBytes = null;
+    if (t.id === 'qr-reader') importedQrPixels = null;
     if (usesStaleProtection)
       clearWorkspaceResult('Input changed. Run the tool again.');
   };
@@ -1704,6 +1746,35 @@ ${
       return;
     }
 
+    if (t.id === 'qr-reader') {
+      if (!file.type.startsWith('image/')) {
+        status('Select an image file.', 'error');
+        e.target.value = '';
+        return;
+      }
+      const objectUrl = URL.createObjectURL(file);
+      try {
+        const image = await loadImageElement(objectUrl);
+        const pixels = extractImagePixels(image, file.name);
+        input.value = `Loaded image: ${file.name} (${pixels.width}x${pixels.height})`;
+        input.dispatchEvent(new Event('input'));
+        importedQrPixels = pixels;
+        updateLineNumbers(input, inLines);
+        updateStats(input.value, inCount);
+        updateCursorPos(input, inCursor);
+        status(
+          `Imported ${file.name} (${formatBytes(file.size)}). Run Decode QR Code to scan.`,
+          'idle',
+        );
+      } catch (error) {
+        status(`Error: ${error.message}`, 'error');
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+        e.target.value = '';
+      }
+      return;
+    }
+
     if (t.id === 'mime-inspector') {
       const buffer = await file.arrayBuffer();
       const previewBytes = Array.from(new Uint8Array(buffer).slice(0, 64));
@@ -1781,7 +1852,8 @@ ${
       t.id === 'datetime-converter' ||
       t.id === 'date-difference' ||
       t.id === 'mime-inspector' ||
-      t.id === 'cron-builder'
+      t.id === 'cron-builder' ||
+      t.id === 'qr-reader'
     ) {
       ext = 'json';
       mime = 'application/json';
@@ -1838,7 +1910,7 @@ ${
 
   // Run operation
   document.querySelectorAll('button.run').forEach((btn) => {
-    btn.onclick = () => {
+    btn.onclick = async () => {
       stop();
       const action = btn.dataset.action;
       const engineAction = isJsonTool(t.id)
@@ -1864,6 +1936,20 @@ ${
         }
       }
 
+      if (t.id === 'qr-reader') {
+        try {
+          await prepareQrPixels();
+        } catch (error) {
+          clearWorkspaceResult(
+            `Error: ${error.message}`,
+            'error',
+            opInfo.type,
+            opInfo,
+          );
+          return;
+        }
+      }
+
       const opts = {};
       const optionDefs = isEncodingTool(t.id)
         ? encodingOptions(t.id)
@@ -1880,6 +1966,11 @@ ${
       }
       if (t.id === 'mime-inspector' && importedBytes) {
         opts.rawBytes = importedBytes;
+      }
+      if (t.id === 'qr-reader' && importedQrPixels) {
+        opts.imageData = importedQrPixels.imageData;
+        opts.width = importedQrPixels.width;
+        opts.height = importedQrPixels.height;
       }
       const indentEl = $('#opt-indent');
       if (indentEl && !isConversionTool(t.id) && t.id !== 'yaml-formatter') {
@@ -1964,7 +2055,8 @@ ${
             (isTestingTool(t.id) &&
               (t.id === 'mime-inspector' ||
                 t.id === 'cron-builder' ||
-                t.id === 'mock-data-generator'))
+                t.id === 'mock-data-generator' ||
+                t.id === 'qr-reader'))
           ) {
             const hasSummary = renderStructuredSummary(
               interactiveContainer,
