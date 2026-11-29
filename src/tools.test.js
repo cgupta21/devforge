@@ -364,6 +364,10 @@ test('Tool 23: Unicode Converter (escapes, supplementary plane, invalid)', () =>
   });
   assert.equal(escaped, '\\u{44}\\u{65}\\u{76}\\u{20}\\u{1F680}');
   assert.equal(run('unicode', escaped, 'Unicode to Text'), input);
+  assert.equal(
+    run('unicode', '🔥', 'Text to Unicode', { format: '\\uXXXX' }),
+    '\\uD83D\\uDD25',
+  );
 
   assert.throws(() => run('unicode', ''));
 });

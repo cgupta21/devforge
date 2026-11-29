@@ -21,12 +21,13 @@ export function textToUnicodeEscapes(str, format = '\\uXXXX') {
       if (code <= 0xffff) {
         result.push(`\\u${hex.padStart(4, '0')}`);
       } else {
-        // High and low surrogates
-        const codeUnits = Array.from(char).map(
-          (c) =>
-            `\\u${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`,
-        );
-        result.push(codeUnits.join(''));
+        // Supplementary plane code points require an explicit surrogate pair.
+        const offset = code - 0x10000;
+        const high = 0xd800 + (offset >> 10);
+        const low = 0xdc00 + (offset & 0x3ff);
+        const escape = (unit) =>
+          `\\u${unit.toString(16).toUpperCase().padStart(4, '0')}`;
+        result.push(escape(high) + escape(low));
       }
     }
   }

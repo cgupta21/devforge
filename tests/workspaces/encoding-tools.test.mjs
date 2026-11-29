@@ -570,3 +570,56 @@ test('ascii enforces the 7-bit range and preserves control codes', async (t) => 
   });
   expect(errors).toEqual([]);
 });
+
+test('unicode converts code points and escapes without executing them', async (t) => {
+  const { page, context, errors } = await openWorkspace(t, session, 'unicode');
+  const sample = 'Aé日🔥';
+
+  expect(await runTool(page, 'To Escapes', sample, { format: '\\uXXXX' })).toBe(
+    '\\u0041\\u00E9\\u65E5\\uD83D\\uDD25',
+  );
+  expect(
+    await runTool(page, 'To Escapes', sample, { format: '\\u{XXXXX}' }),
+  ).toBe('\\u{41}\\u{E9}\\u{65E5}\\u{1F525}');
+  expect(await runTool(page, 'To Escapes', sample, { format: 'U+XXXX' })).toBe(
+    'U+0041 U+00E9 U+65E5 U+1F525',
+  );
+  expect(
+    await runTool(page, 'To Escapes', 'a b\tc\nd', { format: '\\uXXXX' }),
+  ).toBe('\\u0061\\u0020\\u0062\\u0009\\u0063\\u000A\\u0064');
+
+  expect(
+    await runTool(page, 'To Text', '\\u0041 \\u{00E9} U+65E5 \\uD83D\\uDD25', {
+      format: '\\uXXXX',
+    }),
+  ).toBe('A é 日 🔥');
+  expect(await runTool(page, 'To Text', 'U+0041 U+00E9', {})).toBe('A é');
+
+  await expectFailure(page, 'To Escapes', '   ', { format: '\\uXXXX' });
+  await expectFailure(page, 'To Text', '\\u{110000}', {});
+
+  const finalInput = sample;
+  const finalExpected = '\\u0041\\u00E9\\u65E5\\uD83D\\uDD25';
+  expect(
+    await runTool(page, 'To Escapes', finalInput, { format: '\\uXXXX' }),
+  ).toBe(finalExpected);
+  expect(
+    await runTool(page, 'To Text', finalExpected, { format: '\\uXXXX' }),
+  ).toBe(finalInput);
+  expect(
+    await runTool(page, 'To Escapes', finalInput, { format: '\\uXXXX' }),
+  ).toBe(finalExpected);
+
+  await expectClipboard(context, page, finalExpected);
+  await expectDownload(page, 'unicode-export.txt', finalExpected);
+  await verifyCommonWorkspace(page, 'unicode', {
+    action: 'To Escapes',
+    input: finalInput,
+    options: { format: '\\uXXXX' },
+    defaults: { format: '\\uXXXX' },
+    alternateOptions: { format: '\\u{XXXXX}' },
+    expected: finalExpected,
+    filename: 'unicode-export.txt',
+  });
+  expect(errors).toEqual([]);
+});
