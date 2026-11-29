@@ -654,3 +654,187 @@ test('jsonpath queries nested data safely with configurable expressions', async 
   await verifyWorkspaceLayouts(page, 'jsonpath', browserName);
   expect(errors).toEqual([]);
 });
+
+test('json schema validates draft-07 and 2020-12 documents locally', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'json-schema',
+  );
+  const input = page.locator('#input');
+  const secondary = page.locator('#secondary-input');
+  const output = page.locator('#output');
+  const status = page.locator('#status');
+  const run = page.locator('button.run[data-action="Validate Schema"]');
+
+  const origin = new URL(page.url()).origin;
+  const externalRequests = [];
+  page.on('request', (request) => {
+    const url = request.url();
+    if (/^https?:/.test(url) && !url.startsWith(origin)) {
+      externalRequests.push(url);
+    }
+  });
+
+  const schema07 = {
+    $schema: 'http://json-schema.org/draft-07/schema#',
+    type: 'object',
+    properties: {
+      id: { type: 'integer', minimum: 1 },
+      username: { type: 'string', minLength: 3 },
+      roles: { type: 'array', items: { type: 'string' } },
+    },
+    required: ['id', 'username'],
+  };
+  const data07 = {
+    id: 101,
+    username: 'devforge_user',
+    roles: ['admin', 'developer'],
+  };
+  const valid07Report = JSON.stringify(
+    {
+      valid: true,
+      status: 'Document is valid against schema.',
+      draft: 'JSON Schema Draft-07 (default)',
+    },
+    null,
+    2,
+  );
+  const schema07Text = JSON.stringify(schema07, null, 2);
+
+  await input.fill(JSON.stringify(data07, null, 2));
+  await secondary.fill(schema07Text);
+  await run.click();
+  await expect(output).toHaveValue(valid07Report);
+  await expect(status).toContainText('Completed');
+
+  await run.click();
+  await expect(output).toHaveValue(valid07Report);
+
+  await page.locator('#copy').click();
+  await expectClipboard(context, page, valid07Report);
+
+  const pending = page.waitForEvent('download');
+  await page.locator('#download').click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toBe('json-schema-export.json');
+  expect(await readFile(await download.path(), 'utf8')).toBe(valid07Report);
+
+  const schema2020 = {
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    type: 'array',
+    prefixItems: [{ type: 'string' }],
+    minItems: 1,
+  };
+  await input.fill(JSON.stringify(['安全 "quoted" \\ value']));
+  await secondary.fill(JSON.stringify(schema2020));
+  await run.click();
+  await expect(output).toHaveValue(
+    JSON.stringify(
+      {
+        valid: true,
+        status: 'Document is valid against schema.',
+        draft: 'JSON Schema Draft 2020-12',
+      },
+      null,
+      2,
+    ),
+  );
+
+  await input.fill(JSON.stringify({ id: 'oops', username: 'ab' }));
+  await secondary.fill(schema07Text);
+  await run.click();
+  await expect(output).toHaveValue(/"valid": false/);
+  const invalidReport = JSON.parse(await output.inputValue());
+  expect(invalidReport.draft).toBe('JSON Schema Draft-07 (default)');
+  expect(invalidReport.errorCount).toBe(2);
+  expect(invalidReport.errors).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        instancePath: '/id',
+        keyword: 'type',
+        params: { type: 'integer' },
+      }),
+      expect.objectContaining({
+        instancePath: '/username',
+        keyword: 'minLength',
+        params: { limit: 3 },
+      }),
+    ]),
+  );
+
+  await page.locator('#example').click();
+  expect(await input.inputValue()).toContain('"id": 101');
+  expect(await secondary.inputValue()).toContain('"$schema"');
+  await run.click();
+  await expect(output).toHaveValue(valid07Report);
+
+  const unsafeSchema = JSON.stringify({
+    $schema: 'http://json-schema.org/draft-07/schema#',
+    type: 'object',
+    properties: {
+      constructor: { type: 'string' },
+      prototype: { type: 'string' },
+      __proto__: {
+        type: 'object',
+        properties: { polluted: { type: 'boolean' } },
+      },
+    },
+    required: ['constructor', '__proto__'],
+  });
+  const unsafeData =
+    '{"constructor":"safe","prototype":"ok","__proto__":{"polluted":false}}';
+  await input.fill(unsafeData);
+  await secondary.fill(unsafeSchema);
+  await run.click();
+  await expect(output).toHaveValue(valid07Report);
+  expect(await page.evaluate(() => typeof Object.prototype.constructor)).toBe(
+    'function',
+  );
+  expect(await page.evaluate(() => Object.prototype.polluted)).toBeUndefined();
+
+  await input.fill('{"a":1}');
+  await secondary.fill(
+    JSON.stringify({
+      $schema: 'http://json-schema.org/draft-07/schema#',
+      $ref: 'https://example.invalid/remote.json',
+    }),
+  );
+  await run.click();
+  await expect(status).toContainText('Error: Schema Compilation Error:');
+  expect(await output.inputValue()).toBe('');
+
+  await secondary.fill(schema07Text);
+  await input.fill('{"id":1,}');
+  await run.click();
+  await expect(status).toContainText('Error:');
+  expect(await output.inputValue()).toBe('');
+
+  await secondary.fill('{"type":');
+  await input.fill('{"id":1}');
+  await run.click();
+  await expect(status).toContainText('Error:');
+  expect(await output.inputValue()).toBe('');
+
+  await input.fill(JSON.stringify(data07));
+  await secondary.fill(schema07Text);
+  await run.click();
+  await expect(output).toHaveValue(valid07Report);
+
+  expect(externalRequests).toEqual([]);
+  const stored = await page.evaluate(() =>
+    JSON.stringify(Object.entries(localStorage)),
+  );
+  expect(stored).not.toContain('devforge_user');
+  expect(stored).not.toContain('polluted');
+
+  await page.locator('#clear').click();
+  expect(await input.inputValue()).toBe('');
+  expect(await secondary.inputValue()).toBe('');
+  expect(await output.inputValue()).toBe('');
+  await page.locator('#reset').click();
+  expect(await output.inputValue()).toBe('');
+
+  await verifyWorkspaceLayouts(page, 'json-schema', browserName);
+  expect(errors).toEqual([]);
+});
