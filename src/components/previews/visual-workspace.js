@@ -46,8 +46,7 @@ import {
   cssFilterTool,
   DEFAULT_FILTER_CONFIG,
 } from '../../tools/css/css-filter.js';
-import { mountColorPalette } from './color-workspace.js';
-import { calculateContrast } from '../../tools/accessibility/contrast-checker.js';
+import { mountColorPalette, mountContrastChecker } from './color-workspace.js';
 import {
   convertToPx,
   convertPxToAll,
@@ -3661,67 +3660,8 @@ export function mountVisualTool(
 
   // 7. Contrast Checker
   else if (tool.id === 'contrast-checker') {
-    let fg = '#4ADE80';
-    let bg = '#171717';
-
-    const previewCard = document.createElement('div');
-    previewCard.style.cssText = `padding:24px;border-radius:8px;border:1px solid var(--line);background:${bg};color:${fg};text-align:center;`;
-    previewCard.innerHTML = `
-      <div style="font-size:24px;font-weight:700;margin-bottom:8px;">Large Text Sample (18pt)</div>
-      <div style="font-size:14px;">Normal body copy demonstrating foreground and background WCAG legibility.</div>
-      <div class="ratio-badge" style="margin-top:16px;display:inline-block;padding:6px 14px;border-radius:20px;border:1px solid currentColor;font-weight:700;font-size:14px;"></div>
-    `;
-    previewCol.appendChild(previewCard);
-
-    const updateContrast = () => {
-      previewCard.style.color = fg;
-      previewCard.style.background = bg;
-      try {
-        const res = calculateContrast(fg, bg);
-        const badge = previewCard.querySelector('.ratio-badge');
-        badge.textContent = `Contrast Ratio: ${res.ratioString} · ${res.wcagAA.normalText ? '✔ AA Pass' : '✖ AA Fail'}`;
-        syncOutput(
-          JSON.stringify(
-            {
-              foreground: fg,
-              background: bg,
-              ratio: res.ratioString,
-              wcagAA: res.wcagAA,
-              wcagAAA: res.wcagAAA,
-            },
-            null,
-            2,
-          ),
-          { foreground: fg, background: bg },
-        );
-      } catch {
-        // ignore
-      }
-    };
-
-    controlsCol.appendChild(
-      createColorControl({
-        id: 'fg',
-        label: 'Foreground Color',
-        value: fg,
-        onChange: (v) => {
-          fg = v;
-          updateContrast();
-        },
-      }),
-    );
-    controlsCol.appendChild(
-      createColorControl({
-        id: 'bg',
-        label: 'Background Color',
-        value: bg,
-        onChange: (v) => {
-          bg = v;
-          updateContrast();
-        },
-      }),
-    );
-    updateContrast();
+    wrapper.classList.add('color-analysis-workspace');
+    mountContrastChecker(controlsCol, previewCol, tool);
   }
 
   // 8. SVG Preview

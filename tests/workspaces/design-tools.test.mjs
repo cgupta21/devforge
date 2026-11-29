@@ -114,6 +114,114 @@ test('color-palette previews each harmony and exports the same swatches', async 
   expect(errors).toEqual([]);
 });
 
+test('contrast-checker grades WCAG thresholds and previews the composited colors', async (test) => {
+  const { page, context, errors } = await openWorkspace(
+    test,
+    session,
+    'contrast-checker',
+  );
+  const workspace = page.locator('#interactive-container');
+  const fg = workspace.getByRole('textbox', {
+    name: 'Foreground Color',
+    exact: true,
+  });
+  const bg = workspace.getByRole('textbox', {
+    name: 'Background Color',
+    exact: true,
+  });
+  const sample = workspace.locator('.contrast-colors');
+  const badge = workspace.locator('.ratio-badge');
+  const output = workspace.locator('pre code');
+  const format = workspace.getByLabel('Report Format');
+  const button = (name) => workspace.getByRole('button', { name, exact: true });
+
+  await bg.fill('#fff');
+  for (const [value, ratio, normal, large, aaa] of [
+    ['#000', 21, true, true, true],
+    ['#777', 4.48, false, true, false],
+    ['#767676', 4.54, true, true, false],
+    ['rgba(0, 0, 0, 0.5)', 3.95, false, true, false],
+  ]) {
+    await fg.fill(value);
+    await expect(badge).toContainText(ratio + ':1');
+    expect(JSON.parse(await output.textContent())).toMatchObject({
+      ratio,
+      wcagAA: { normalText: normal, largeText: large, uiComponents: large },
+      wcagAAA: { normalText: aaa, largeText: normal },
+    });
+  }
+  await expect(sample).toHaveCSS('color', 'rgb(128, 128, 128)');
+  await expect(sample).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(workspace.getByRole('status')).toContainText(
+    'AA normal text fails',
+  );
+  await expect(workspace.locator('.contrast-grades dd')).toHaveText([
+    'Fail',
+    'Pass',
+    'Pass',
+    'Fail',
+    'Fail',
+  ]);
+
+  await workspace.getByText('Import settings', { exact: true }).click();
+  await workspace
+    .getByLabel('Settings text')
+    .fill('rgba(0, 0, 0, 0.5), #ffffff');
+  await button('Apply Settings').click();
+  await expect(badge).toContainText('3.95:1');
+  await workspace.getByLabel('Settings file').setInputFiles({
+    name: 'contrast.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      '{"foreground":"#000","background":"rgba(0, 0, 0, 0.5)"}',
+    ),
+  });
+  await expect(badge).toContainText('5.32:1');
+  await expect(sample).toHaveCSS('background-color', 'rgb(128, 128, 128)');
+
+  await format.selectOption('Markdown Badge Report');
+  const markdown = await output.textContent();
+  expect(markdown).toContain('# WCAG 2.1 Contrast Report');
+  expect(markdown).toContain('**Contrast Ratio**: 5.32:1');
+  expect(markdown).toMatch(/AAA Normal Text[^\n]*FAIL/);
+  const pending = page.waitForEvent('download');
+  await button('Download Result').click();
+  const file = await pending;
+  expect(file.suggestedFilename()).toBe('devforge-contrast-checker.md');
+  expect(await readFile(await file.path(), 'utf8')).toBe(markdown);
+  if (browserName === 'chromium') {
+    await fg.focus();
+    await fg.press('Tab');
+    await expect(
+      workspace.getByLabel('Foreground Color color picker'),
+    ).toBeFocused();
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await button('Copy Result').click();
+    await expect(workspace.getByRole('status')).toHaveText(
+      'Copied result to clipboard.',
+    );
+    expect(
+      (await page.evaluate(() => navigator.clipboard.readText())).replaceAll(
+        '\r\n',
+        '\n',
+      ),
+    ).toBe(markdown);
+  }
+
+  await verifyWorkspaceLayouts(page, 'contrast-checker', browserName);
+  await bg.fill('invalid');
+  await expect(badge).toBeHidden();
+  await expect(button('Copy Result')).toBeDisabled();
+  await expect(workspace.getByRole('status')).toContainText(/color format/i);
+  await button('Clear').click();
+  await expect(fg).toHaveValue('');
+  await button('Reset Defaults').click();
+  await expect(fg).toHaveValue('#4ADE80');
+  await expect(bg).toHaveValue('#171717');
+  await expect(badge).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('color-converter converts and previews alpha with exact output actions', async (test) => {
   const { page, context, errors } = await openWorkspace(
     test,

@@ -8,6 +8,10 @@ import {
   formatPalette,
   generatePalette,
 } from '../../tools/color/color-palette.js';
+import {
+  calculateContrast,
+  contrastCheckerTool,
+} from '../../tools/accessibility/contrast-checker.js';
 
 const formats = {
   'CSS Custom Properties': ['css', 'text/css'],
@@ -224,6 +228,124 @@ export function mountColorPalette(controls, results, tool) {
       list.replaceChildren();
       clearConfiguration();
       workspace.show({ message: 'Enter a base color to generate a palette.' });
+    },
+  });
+  update();
+}
+
+export function mountContrastChecker(controls, results, tool) {
+  const defaults = JSON.parse(tool.example);
+  const [formatOption] = tool.options;
+  const workspace = createColorWorkspace(controls, results, tool.id);
+  const foreground = workspace.color(
+    'fg',
+    'Foreground Color',
+    defaults.foreground,
+    update,
+  );
+  const background = workspace.color(
+    'bg',
+    'Background Color',
+    defaults.background,
+    update,
+  );
+  const format = workspace.option(formatOption, update);
+  workspace.preview.innerHTML = `
+    <div class="contrast-colors">
+      <div class="contrast-large-sample">Large text sample (18 pt)</div>
+      <p>Normal text sample. Colors shown here use the same compositing as the contrast calculation.</p>
+    </div>
+    <p class="ratio-badge"></p>
+    <dl class="contrast-grades"></dl>`;
+  const sample = workspace.preview.querySelector('.contrast-colors');
+  const badge = workspace.preview.querySelector('.ratio-badge');
+  const grades = workspace.preview.querySelector('.contrast-grades');
+
+  function update() {
+    try {
+      const fg = foreground.read();
+      const bg = background.read();
+      const result = calculateContrast(fg.value, bg.value);
+      sample.style.color = result.colors.foreground;
+      sample.style.backgroundColor = result.colors.background;
+      badge.textContent =
+        'Contrast Ratio: ' +
+        result.ratioString +
+        ' · ' +
+        (result.wcagAA.normalText ? 'AA Pass' : 'AA Fail');
+      grades.replaceChildren();
+      for (const [name, passes] of [
+        ['AA normal text', result.wcagAA.normalText],
+        ['AA large text', result.wcagAA.largeText],
+        ['AA UI components', result.wcagAA.uiComponents],
+        ['AAA normal text', result.wcagAAA.normalText],
+        ['AAA large text', result.wcagAAA.largeText],
+      ]) {
+        const label = document.createElement('dt');
+        const grade = document.createElement('dd');
+        label.textContent = name;
+        grade.textContent = passes ? 'Pass' : 'Fail';
+        grades.append(label, grade);
+      }
+      const markdown = format.value === 'Markdown Badge Report';
+      workspace.show({
+        text: contrastCheckerTool.run(
+          JSON.stringify({ foreground: fg.value, background: bg.value }),
+          'Check Contrast',
+          { outputFormat: format.value },
+        ),
+        extension: markdown ? 'md' : 'json',
+        mime: markdown ? 'text/markdown' : 'application/json',
+        message:
+          'Contrast ratio ' +
+          result.ratioString +
+          '. ' +
+          (result.wcagAA.normalText
+            ? 'AA normal text passes.'
+            : 'AA normal text fails.'),
+      });
+      workspace.preview.hidden = false;
+    } catch (error) {
+      workspace.preview.hidden = true;
+      workspace.show({ message: error.message, error: true });
+    }
+  }
+
+  const clearConfiguration = workspace.configuration((text) => {
+    if (!text) throw new Error('Enter two colors or a JSON configuration.');
+    let fields;
+    if (text.startsWith('{')) {
+      const config = JSON.parse(text);
+      fields = [
+        config.foreground ?? defaults.foreground,
+        config.background ?? defaults.background,
+      ];
+    } else {
+      // A comma inside rgb() or hsl() is part of the color.
+      fields = text
+        .split(/[,;\n](?![^()]*\))/)
+        .map((value) => value.trim())
+        .filter(Boolean);
+      if (fields.length !== 2)
+        throw new Error('Enter two colors or a JSON configuration.');
+    }
+    fields.forEach(parseColor);
+    [foreground.text.value, background.text.value] = fields;
+    update();
+  });
+  workspace.actions({
+    reset() {
+      foreground.text.value = defaults.foreground;
+      background.text.value = defaults.background;
+      format.value = formatOption.default;
+      clearConfiguration();
+      update();
+    },
+    clear() {
+      foreground.text.value = background.text.value = '';
+      clearConfiguration();
+      workspace.preview.hidden = true;
+      workspace.show({ message: 'Enter two colors to check their contrast.' });
     },
   });
   update();

@@ -3162,6 +3162,41 @@ footer {
   margin-bottom: 4px;
 }
 
+.contrast-colors {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.contrast-colors p {
+  margin-bottom: 0;
+}
+
+.contrast-large-sample {
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.contrast-grades {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 12px;
+  margin: 0;
+}
+
+.contrast-grades dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.light .color-analysis-workspace .qr-status.is-error {
+  color: var(--red);
+}
+
+.light .color-analysis-workspace .qr-status.is-success {
+  color: #17653a;
+}
+
 .animation-workspace .animated-element {
   display: grid;
   place-items: center;
