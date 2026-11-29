@@ -81,7 +81,15 @@ async function expectDownload(page, filename, expected) {
 async function verifyCommonWorkspace(
   page,
   id,
-  { action, input, options = {}, defaults = {}, expected, filename },
+  {
+    action,
+    input,
+    options = {},
+    defaults = {},
+    alternateOptions = {},
+    expected,
+    filename,
+  },
 ) {
   await expect(page.locator('#reset')).toHaveCount(1);
   await expect(page.locator('#swap')).toHaveCount(1);
@@ -101,6 +109,14 @@ async function verifyCommonWorkspace(
   await page.locator('#swap').click();
   await expect(inputLocator).toHaveValue(beforeInput);
   await expect(outputLocator).toHaveValue(beforeOutput);
+
+  if (Object.keys(alternateOptions).length > 0) {
+    await setOptions(page, alternateOptions);
+    await expect(page.locator('#status')).toContainText(
+      'Options changed. Run the tool again.',
+    );
+    await expect(outputLocator).toHaveValue('');
+  }
 
   await inputLocator.fill(`${beforeInput} STALE`);
   await expect(page.locator('#status')).toContainText(
@@ -157,6 +173,68 @@ test('base64 encodes UTF-8 and null bytes and decodes independently', async (t) 
     input: finalInput,
     expected: finalExpected,
     filename: 'base64-export.txt',
+  });
+  expect(errors).toEqual([]);
+});
+
+test('base64url stays distinct from standard Base64 and honors padding', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'base64url',
+  );
+
+  const urlSafe = (text, padding = false) => {
+    const standard = Buffer.from(text, 'utf8').toString('base64');
+    const converted = standard.replace(/\+/g, '-').replace(/\//g, '_');
+    return padding ? converted : converted.replace(/=+$/, '');
+  };
+
+  const safeInput = 'DevForge/URL+Safe';
+  expect(Buffer.from(safeInput, 'utf8').toString('base64')).toBe(
+    'RGV2Rm9yZ2UvVVJMK1NhZmU=',
+  );
+  expect(await runTool(page, 'Encode', safeInput, { padding: false })).toBe(
+    urlSafe(safeInput),
+  );
+  expect(urlSafe(safeInput)).toBe('RGV2Rm9yZ2UvVVJMK1NhZmU');
+  expect(await runTool(page, 'Encode', safeInput, { padding: true })).toBe(
+    urlSafe(safeInput, true),
+  );
+  expect(urlSafe(safeInput, true)).toBe('RGV2Rm9yZ2UvVVJMK1NhZmU=');
+
+  expect(await runTool(page, 'Encode', 'f', { padding: false })).toBe('Zg');
+  expect(await runTool(page, 'Encode', 'f', { padding: true })).toBe('Zg==');
+  expect(await runTool(page, 'Encode', '??>', { padding: false })).toBe('Pz8-');
+  expect(await runTool(page, 'Decode', 'Pz8-')).toBe('??>');
+  expect(await runTool(page, 'Decode', '8J-UpQ')).toBe('🔥');
+  expect(
+    await runTool(page, 'Standard to Base64URL', '+/8=', { padding: false }),
+  ).toBe('-_8');
+  expect(
+    await runTool(page, 'Standard to Base64URL', '+/8=', { padding: true }),
+  ).toBe('-_8=');
+  expect(await runTool(page, 'Decode', '')).toBe('');
+
+  await expectFailure(page, 'Decode', '!');
+
+  const finalInput = 'a b\tc\nd';
+  const finalExpected = urlSafe(finalInput);
+  expect(finalExpected).toBe('YSBiCWMKZA');
+  expect(await runTool(page, 'Encode', finalInput, { padding: false })).toBe(
+    finalExpected,
+  );
+
+  await expectClipboard(context, page, finalExpected);
+  await expectDownload(page, 'base64url-export.txt', finalExpected);
+  await verifyCommonWorkspace(page, 'base64url', {
+    action: 'Encode',
+    input: finalInput,
+    options: { padding: false },
+    defaults: { padding: false },
+    alternateOptions: { padding: true },
+    expected: finalExpected,
+    filename: 'base64url-export.txt',
   });
   expect(errors).toEqual([]);
 });
