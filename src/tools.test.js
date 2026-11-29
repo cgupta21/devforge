@@ -1872,6 +1872,36 @@ test('Tool 91: MIME Type Inspector (magic numbers, signatures, extension mismatc
   );
   assert.equal(resMismatch.extensionMismatch, true);
   assert.ok(resMismatch.warning);
+
+  const resText = JSON.parse(
+    run('mime-inspector', 'text:%PDF-1.7', 'Inspect Bytes', {
+      filename: 'report.pdf',
+    }),
+  );
+  assert.equal(resText.detectedMimeType, 'application/pdf');
+  assert.equal(resText.byteLength, 8);
+  assert.equal(resText.extensionMismatch, false);
+
+  const resBytes = JSON.parse(
+    run('mime-inspector', '', 'Inspect Bytes', {
+      rawBytes: new Uint8Array([
+        0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+      ]),
+      filename: 'sample.webp',
+    }),
+  );
+  assert.equal(resBytes.detectedMimeType, 'image/webp');
+  assert.equal(resBytes.byteLength, 12);
+
+  assert.throws(
+    () => run('mime-inspector', '89 50 4', 'Inspect Bytes'),
+    /complete byte pairs/,
+  );
+  assert.throws(
+    () => run('mime-inspector', 'not hex bytes', 'Inspect Bytes'),
+    /invalid characters/,
+  );
+  assert.throws(() => run('mime-inspector', '', 'Inspect Bytes'), /Provide/);
 });
 
 test('Tool 92: IP & CIDR Calculator (IPv4 subnet mask, network/broadcast, /31, /32, IPv6)', () => {

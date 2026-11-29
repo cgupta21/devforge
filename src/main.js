@@ -409,6 +409,17 @@ const isDateTimeTool = (id) => DATE_TIME_TOOL_IDS.has(id);
 const dateTimeVisibleActions = (id, actions) =>
   DATE_TIME_VISIBLE_ACTIONS[id] || actions;
 
+// Testing tools share the option renderer, stale-result protection, Reset and
+// structured result panel. Each visible control reaches the tool's real engine.
+const TESTING_TOOL_IDS = new Set([
+  'mime-inspector',
+  'cron-builder',
+  'mock-data-generator',
+  'qr-reader',
+  'regex',
+]);
+const isTestingTool = (id) => TESTING_TOOL_IDS.has(id);
+
 function structuredValueText(value) {
   if (value === null || value === undefined) return '(none)';
   if (typeof value === 'object') return JSON.stringify(value, null, 2);
@@ -1248,7 +1259,7 @@ ${
     <label class="ghost file" title="Upload local file"><span class="btn-icon">${icons.upload}</span> Import<input id="file" type="file" hidden></label>
     <button id="clear" class="ghost" title="Clear inputs and outputs"><span class="btn-icon">${icons.clear}</span> Clear</button>
     ${isEncodingTool(t.id) ? '<button id="swap" class="ghost" title="Swap input and output values">⇄ Swap</button>' : t.id === 'number-base' ? '<button id="swap" class="ghost" title="Swap source and destination bases">⇄ Swap Bases</button>' : ''}
-    ${isJsonTool(t.id) || isEncodingTool(t.id) || isNetworkingTool(t.id) || isConversionTool(t.id) || isCsvYamlTool(t.id) || isDateTimeTool(t.id) ? '<button id="reset" class="ghost" title="Restore default options and clear results">Reset</button>' : ''}
+    ${isJsonTool(t.id) || isEncodingTool(t.id) || isNetworkingTool(t.id) || isConversionTool(t.id) || isCsvYamlTool(t.id) || isDateTimeTool(t.id) || isTestingTool(t.id) ? '<button id="reset" class="ghost" title="Restore default options and clear results">Reset</button>' : ''}
   </div>
 </div>`
 }
@@ -1273,7 +1284,7 @@ ${
     </div>
     <div class="editor-drop-zone">
       <div class="line-numbers" id="in-lines">1</div>
-      <textarea id="input" aria-label="Tool input" spellcheck="false" placeholder="${t.id === 'date-difference' ? 'Optional raw JSON with start/end, or two ISO dates…' : "Enter input data here or click 'Example' above…"}"></textarea>
+      <textarea id="input" aria-label="Tool input" spellcheck="false" placeholder="${t.id === 'date-difference' ? 'Optional raw JSON with start/end, or two ISO dates…' : t.id === 'mime-inspector' ? 'Enter hex byte pairs, text:…, or import a binary file…' : "Enter input data here or click 'Example' above…"}"></textarea>
     </div>
     ${secondaryHtml}
     <div class="editor-foot">
@@ -1341,13 +1352,15 @@ ${
   const outCursor = $('#out-cursor');
   const interactiveContainer = $('#interactive-container');
   const editorsArea = $('#editors-area');
+  let importedBytes = null;
   const usesStaleProtection =
     isJsonTool(t.id) ||
     isEncodingTool(t.id) ||
     isNetworkingTool(t.id) ||
     isConversionTool(t.id) ||
     isCsvYamlTool(t.id) ||
-    isDateTimeTool(t.id);
+    isDateTimeTool(t.id) ||
+    isTestingTool(t.id);
 
   function clearWorkspaceResult(
     message = 'Ready.',
@@ -1444,6 +1457,7 @@ ${
     updateLineNumbers(input, inLines);
     updateStats(input.value, inCount);
     updateCursorPos(input, inCursor);
+    if (t.id === 'mime-inspector') importedBytes = null;
     if (usesStaleProtection)
       clearWorkspaceResult('Input changed. Run the tool again.');
   };
@@ -1547,7 +1561,12 @@ ${
 
   $('#clear').onclick = () => {
     stop();
+    importedBytes = null;
     input.value = '';
+    if (t.id === 'mime-inspector') {
+      const filenameEl = $('#opt-filename');
+      if (filenameEl) filenameEl.value = '';
+    }
     if (secondaryInput) secondaryInput.value = '';
     if (isDateTimeTool(t.id)) {
       document
@@ -1596,6 +1615,7 @@ ${
   if (resetButton) {
     resetButton.onclick = () => {
       stop();
+      importedBytes = null;
       input.value = '';
       if (secondaryInput) secondaryInput.value = '';
       output.value = '';
@@ -1609,7 +1629,8 @@ ${
         isNetworkingTool(t.id) ||
         isConversionTool(t.id) ||
         isCsvYamlTool(t.id) ||
-        isDateTimeTool(t.id)
+        isDateTimeTool(t.id) ||
+        isTestingTool(t.id)
       ) {
         const defaults = isEncodingTool(t.id)
           ? encodingOptions(t.id)
@@ -1669,6 +1690,28 @@ ${
       return;
     }
 
+    if (t.id === 'mime-inspector') {
+      const buffer = await file.arrayBuffer();
+      const previewBytes = Array.from(new Uint8Array(buffer).slice(0, 64));
+      const preview = previewBytes
+        .map((byte) => byte.toString(16).padStart(2, '0').toUpperCase())
+        .join(' ');
+      input.value = file.size > 64 ? `${preview} …` : preview;
+      input.dispatchEvent(new Event('input'));
+      importedBytes = new Uint8Array(buffer);
+      const filenameEl = $('#opt-filename');
+      if (filenameEl) filenameEl.value = file.name;
+      updateLineNumbers(input, inLines);
+      updateStats(input.value, inCount);
+      updateCursorPos(input, inCursor);
+      status(
+        `Imported ${file.name} (${formatBytes(file.size)}). Run Inspect Bytes to analyze.`,
+        'idle',
+      );
+      e.target.value = '';
+      return;
+    }
+
     applyJsonDocument(await file.text());
   };
 
@@ -1710,7 +1753,8 @@ ${
       t.id === 'password-strength' ||
       t.id === 'aes-encrypt' ||
       t.id === 'datetime-converter' ||
-      t.id === 'date-difference'
+      t.id === 'date-difference' ||
+      t.id === 'mime-inspector'
     ) {
       ext = 'json';
       mime = 'application/json';
@@ -1807,6 +1851,9 @@ ${
           opts[opt.id] = opt.type === 'checkbox' ? el.checked : el.value;
         }
       }
+      if (t.id === 'mime-inspector' && importedBytes) {
+        opts.rawBytes = importedBytes;
+      }
       const indentEl = $('#opt-indent');
       if (indentEl && !isConversionTool(t.id) && t.id !== 'yaml-formatter') {
         opts.indent =
@@ -1886,7 +1933,8 @@ ${
           } else if (
             (isNetworkingTool(t.id) && hasNetworkingSummary(t.id)) ||
             (isConversionTool(t.id) && hasConversionSummary(t.id)) ||
-            (isDateTimeTool(t.id) && DATE_TIME_STRUCTURED_TOOL_IDS.has(t.id))
+            (isDateTimeTool(t.id) && DATE_TIME_STRUCTURED_TOOL_IDS.has(t.id)) ||
+            (isTestingTool(t.id) && t.id === 'mime-inspector')
           ) {
             const hasSummary = renderStructuredSummary(
               interactiveContainer,

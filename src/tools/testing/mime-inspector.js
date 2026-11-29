@@ -114,6 +114,47 @@ export function inspectMimeBytes(bytes, filename = '') {
   };
 }
 
+function decodeInputBytes(input) {
+  if (typeof input !== 'string') {
+    throw new Error(
+      'Input must be hex byte pairs, text:, or an imported file.',
+    );
+  }
+
+  const trimmed = input.trim();
+  if (!trimmed) {
+    throw new Error('Provide hex byte pairs, text:, or an imported file.');
+  }
+
+  if (/^text:/i.test(trimmed)) {
+    const text = trimmed.slice(5);
+    if (!text) throw new Error('Provide text after the text: prefix.');
+    return new TextEncoder().encode(text);
+  }
+
+  const normalized = trimmed
+    .replace(/^hex:/i, '')
+    .replace(/0x/gi, '')
+    .replace(/[\s,:;_-]+/g, '');
+  if (!normalized) {
+    throw new Error('Provide hex byte pairs, text:, or an imported file.');
+  }
+  if (!/^[0-9a-fA-F]+$/.test(normalized)) {
+    throw new Error(
+      'Hex input contains invalid characters. Use text: for plain text.',
+    );
+  }
+  if (normalized.length % 2 !== 0) {
+    throw new Error('Hex input must contain complete byte pairs.');
+  }
+
+  const bytes = new Uint8Array(normalized.length / 2);
+  for (let i = 0; i < normalized.length; i += 2) {
+    bytes[i / 2] = parseInt(normalized.slice(i, i + 2), 16);
+  }
+  return bytes;
+}
+
 export const mimeInspectorTool = {
   id: 'mime-inspector',
   name: 'MIME Type Inspector',
@@ -124,26 +165,10 @@ export const mimeInspectorTool = {
   example: '89 50 4E 47 0D 0A 1A 0A 00 00 00 0D 49 48 44 52',
   options: [],
   run: (input, action = 'Inspect Bytes', options = {}) => {
-    let bytes;
-
-    // Check if Uint8Array was passed directly via options
-    if (options.rawBytes instanceof Uint8Array) {
-      bytes = options.rawBytes;
-    } else if (input && typeof input === 'string') {
-      const cleaned = input.replace(/[^0-9a-fA-F]/g, '');
-      if (cleaned.length >= 4) {
-        const arr = new Uint8Array(cleaned.length / 2);
-        for (let i = 0; i < cleaned.length; i += 2) {
-          arr[i / 2] = parseInt(cleaned.slice(i, i + 2), 16);
-        }
-        bytes = arr;
-      } else {
-        bytes = new TextEncoder().encode(input);
-      }
-    } else {
-      throw new Error('Input must be a hex string or binary byte buffer.');
-    }
-
+    const bytes =
+      options.rawBytes instanceof Uint8Array
+        ? options.rawBytes
+        : decodeInputBytes(input);
     const res = inspectMimeBytes(bytes, options.filename || '');
     return JSON.stringify(res, null, 2);
   },

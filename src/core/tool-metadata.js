@@ -117,7 +117,15 @@ export const allToolsMetadata = [
     desc: 'Inspect binary magic bytes and file signatures (PNG, JPEG, GIF, PDF, ZIP, MP4) without uploading data.',
     actions: ['Inspect Bytes'],
     example: '89 50 4E 47 0D 0A 1A 0A 00 00 00 0D 49 48 44 52',
-    options: [],
+    options: [
+      {
+        id: 'filename',
+        label: 'Source Filename',
+        type: 'text',
+        default: '',
+        hint: 'Used only to report extension mismatches; file bytes stay local.',
+      },
+    ],
   },
   {
     id: 'ip-cidr-calculator',
