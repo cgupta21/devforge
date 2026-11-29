@@ -197,13 +197,13 @@ function networkingValueText(value) {
 
 function renderNetworkingSummary(container, resultText) {
   container.innerHTML = '';
-  if (!resultText || !resultText.trim()) return;
+  if (!resultText || !resultText.trim()) return false;
 
   let data;
   try {
     data = JSON.parse(resultText);
   } catch {
-    return;
+    return false;
   }
 
   const summary = document.createElement('div');
@@ -239,7 +239,7 @@ function renderNetworkingSummary(container, resultText) {
     if (!data.length) {
       summary.appendChild(empty);
       container.appendChild(summary);
-      return;
+      return true;
     }
     const keys = Array.from(
       new Set(
@@ -309,6 +309,7 @@ function renderNetworkingSummary(container, resultText) {
   }
 
   container.appendChild(summary);
+  return true;
 }
 
 document.addEventListener('visibilitychange', () => {
@@ -1554,8 +1555,11 @@ ${
             interactiveContainer.innerHTML = `<iframe sandbox="" class="preview-sandbox-iframe" srcdoc="${result.replace(/"/g, '&quot;')}"></iframe>`;
             interactiveContainer.style.display = 'block';
           } else if (isNetworkingTool(t.id) && hasNetworkingSummary(t.id)) {
-            renderNetworkingSummary(interactiveContainer, result);
-            interactiveContainer.style.display = 'block';
+            const hasSummary = renderNetworkingSummary(
+              interactiveContainer,
+              result,
+            );
+            interactiveContainer.style.display = hasSummary ? 'block' : 'none';
           }
         }
       };

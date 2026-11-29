@@ -1162,3 +1162,112 @@ test('URL Parser masks credentials and parses bare hosts and schemes', async (t)
   await expectLocalOnly(page, requests);
   expect(errors).toEqual([]);
 });
+
+test('Query String Parser and Builder round-trip repeated keys and encoding', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'query-string',
+  );
+  const requests = watchRequests(page);
+
+  const parseExpected = {
+    project: 'DevForge',
+    tag: ['tools', 'encoding'],
+    active: 'true',
+    version: '3.0',
+    empty: '',
+    filter: '',
+    spaces: 'hello world',
+    plus: 'a b',
+    encoded: '✓',
+  };
+  const parseInput =
+    'project=DevForge&tag=tools&tag=encoding&active=true&version=3.0&empty=&filter&spaces=hello%20world&plus=a+b&encoded=%E2%9C%93';
+  const finalParsed = JSON.stringify(parseExpected, null, 2);
+  expect(await runTool(page, 'Parse Query String', parseInput)).toBe(
+    finalParsed,
+  );
+
+  expect(
+    JSON.parse(await runTool(page, 'Parse Query String', '?a=1&b=2')),
+  ).toEqual({ a: '1', b: '2' });
+  expect(JSON.parse(await runTool(page, 'Parse Query String', ''))).toEqual({});
+  expect(
+    JSON.parse(await runTool(page, 'Parse Query String', 'a=1&a=2&a=3')),
+  ).toEqual({ a: ['1', '2', '3'] });
+  expect(
+    JSON.parse(
+      await runTool(page, 'Parse Query String', 'x=%2Fpath%3Fq%3D1&y'),
+    ),
+  ).toEqual({ x: '/path?q=1', y: '' });
+
+  const buildData = {
+    project: 'DevForge',
+    tag: ['tools', 'encoding'],
+    active: true,
+    version: 3.0,
+    empty: '',
+    filter: null,
+    spaces: 'hello world',
+    encoded: '✓',
+    nested: { k: 'v' },
+  };
+  const buildJson = JSON.stringify(buildData, null, 2);
+  const finalBuilt =
+    'project=DevForge&tag=tools&tag=encoding&active=true&version=3&empty=&filter=&spaces=hello+world&encoded=%E2%9C%93&nested=%7B%22k%22%3A%22v%22%7D';
+  expect(await runTool(page, 'Build Query String', buildJson)).toBe(finalBuilt);
+  expect(
+    JSON.parse(await runTool(page, 'Parse Query String', finalBuilt)),
+  ).toMatchObject({
+    project: 'DevForge',
+    tag: ['tools', 'encoding'],
+    nested: '{"k":"v"}',
+  });
+
+  await expectFailure(page, 'Build Query String', '');
+  await expectFailure(page, 'Build Query String', '{not json');
+  await expectFailure(page, 'Build Query String', '[]');
+  await expectFailure(page, 'Build Query String', '"text"');
+
+  expect(await runTool(page, 'Parse Query String', parseInput)).toBe(
+    finalParsed,
+  );
+  await expect(page.locator('.net-summary-item')).toHaveCount(9);
+  await expect(
+    page.locator('.net-summary-item[aria-label="tag"] .net-summary-value'),
+  ).toContainText('"encoding"');
+
+  await expectClipboard(context, page, finalParsed);
+  await expectDownload(page, 'query-string-export.json', finalParsed);
+  await verifyCommonWorkspace(page, 'query-string', {
+    action: 'Parse Query String',
+    input: parseInput,
+    defaults: {},
+    alternateOptions: {},
+    expected: finalParsed,
+    filename: 'query-string-export.json',
+  });
+
+  expect(await runTool(page, 'Build Query String', buildJson)).toBe(finalBuilt);
+  await expect(page.locator('#interactive-container')).toBeHidden();
+  await page.locator('#input').fill(`${buildJson} STALE`);
+  await expect(page.locator('#status')).toContainText(
+    'Input changed. Run the tool again.',
+  );
+  await expect(page.locator('#output')).toHaveValue('');
+
+  await page.locator('#clear').click();
+  await expect(page.locator('#input')).toHaveValue('');
+  await expect(page.locator('#output')).toHaveValue('');
+
+  await page.locator('#reset').click();
+  await expect(page.locator('#output')).toHaveValue('');
+
+  expect(await runTool(page, 'Build Query String', buildJson)).toBe(finalBuilt);
+  expect(await runTool(page, 'Build Query String', buildJson)).toBe(finalBuilt);
+  await expectClipboard(context, page, finalBuilt);
+  await expectDownload(page, 'query-string-export.json', finalBuilt);
+  await expectLocalOnly(page, requests);
+  expect(errors).toEqual([]);
+});
