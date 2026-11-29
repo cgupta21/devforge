@@ -284,3 +284,66 @@ test('hmac-generator matches RFC 4231 vectors in every algorithm and format', as
   await verifyWorkspaceLayouts(page, 'hmac-generator', browserName);
   expect(errors).toEqual([]);
 });
+
+test('hmac-verifier accepts independent signatures and rejects tampering', async (t) => {
+  const { page, errors } = await openWorkspace(t, session, 'hmac-verifier');
+  const message = page.locator('#hv-message');
+  const key = page.locator('#hv-key');
+  const signature = page.locator('#hv-signature');
+  const signatureFormat = page.locator('#hv-signature-format');
+  const keyFormat = page.locator('#hv-key-format');
+  const algorithm = page.locator('#hv-algorithm');
+  const output = page.locator('#hv-output');
+
+  await page.locator('#hv-run').click();
+  await expect(page.locator('#hv-badge')).toHaveText('AUTHENTIC');
+  await expect(page.locator('#hv-status')).toContainText('authentic');
+  let result = JSON.parse(await output.inputValue());
+  expect(result.valid).toBe(true);
+  expect(result.status).toBe('AUTHENTIC');
+
+  await message.fill('tampered payload');
+  await page.locator('#hv-run').click();
+  await expect(page.locator('#hv-badge')).toHaveText('INVALID');
+  result = JSON.parse(await output.inputValue());
+  expect(result.valid).toBe(false);
+  expect(result.status).toBe('INVALID');
+
+  const independent = 'authenticated payload';
+  const binaryKeyHex = '0b'.repeat(20);
+  const signature512 = createHmac('sha512', Buffer.from(binaryKeyHex, 'hex'))
+    .update(independent)
+    .digest('base64');
+
+  await message.fill(independent);
+  await key.fill(binaryKeyHex);
+  await keyFormat.selectOption('Hex');
+  await algorithm.selectOption('SHA-512');
+  await signatureFormat.selectOption('base64');
+  await signature.fill(signature512);
+  await page.locator('#hv-run').click();
+  await expect(page.locator('#hv-badge')).toHaveText('AUTHENTIC');
+  result = JSON.parse(await output.inputValue());
+  expect(result.algorithm).toBe('HMAC-SHA-512');
+  expect(result.valid).toBe(true);
+
+  await key.fill('wrong-secret');
+  await keyFormat.selectOption('UTF-8');
+  await page.locator('#hv-run').click();
+  await expect(page.locator('#hv-badge')).toHaveText('INVALID');
+
+  await signature.fill('');
+  await page.locator('#hv-run').click();
+  await expect(page.locator('#hv-status')).toContainText(
+    'Error: Both secretKey and signature are required',
+  );
+  expect(await output.inputValue()).toBe('');
+
+  await page.locator('#hv-reset').click();
+  expect(await message.inputValue()).toBe('DevForge Authenticated Payload');
+  expect(await signatureFormat.inputValue()).toBe('hex');
+  expect(await output.inputValue()).toBe('');
+
+  await verifyWorkspaceLayouts(page, 'hmac-verifier', browserName);
+  expect(errors).toEqual([]);
+});
