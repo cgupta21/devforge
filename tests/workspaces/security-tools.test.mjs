@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Security Workspace Browser Tests
  *
  * Each test drives the built application in a real browser and compares the
@@ -10,17 +10,19 @@
 import { before, test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import {
+  constants,
   createCipheriv,
   createDecipheriv,
   createHash,
   createHmac,
+  createPrivateKey,
+  createPublicKey,
   generateKeyPairSync,
   pbkdf2Sync,
   randomBytes,
   sign,
   verify,
 } from 'node:crypto';
-import { constants } from 'node:crypto';
 import { expect } from '@playwright/test';
 import {
   openWorkspace,
@@ -72,9 +74,10 @@ function buildAesEnvelope(plaintext, password, iterations = 10000) {
 async function expectClipboard(context, page, expected) {
   if (browserName !== 'chromium') return;
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    expected,
-  );
+  const normalize = (value) => value.replace(/\r\n/g, '\n');
+  expect(
+    normalize(await page.evaluate(() => navigator.clipboard.readText())),
+  ).toBe(normalize(expected));
 }
 
 test('hash generates the FIPS 180-4 SHA-256 vector for abc', async (t) => {
@@ -95,10 +98,12 @@ test('hash generates the FIPS 180-4 SHA-256 vector for abc', async (t) => {
   await expect(status).toHaveText('Copied to clipboard.');
   await expectClipboard(context, page, await output.inputValue());
 
-  await input.fill('DevForge — 安全 🚀');
+  await input.fill('DevForge â€” å®‰å…¨ ðŸš€');
   await page.locator('#hash-run').click();
   await expect(output).toHaveValue(
-    createHash('sha256').update('DevForge — 安全 🚀', 'utf8').digest('hex'),
+    createHash('sha256')
+      .update('DevForge â€” å®‰å…¨ ðŸš€', 'utf8')
+      .digest('hex'),
   );
 
   await page.locator('#hash-clear').click();
@@ -399,7 +404,7 @@ test('jwt-decoder displays independent claims and never claims verification', as
 
   await token.fill(signed);
   await page.locator('#jd-run').click();
-  await expect(badge).toHaveText('DECODED — NOT VERIFIED');
+  await expect(badge).toHaveText('DECODED â€” NOT VERIFIED');
   await expect(status).toContainText('NOT been verified');
   const result = JSON.parse(await output.inputValue());
   expect(result.header).toEqual(header);
@@ -579,7 +584,7 @@ test('aes-encrypt produces independently decryptable authenticated envelopes', a
   const output = page.locator('#ae-output');
   const badge = page.locator('#ae-badge');
   const secret = 'AES-browser-password-2026!';
-  const message = 'DevForge AES browser vector — 安全 🔐';
+  const message = 'DevForge AES browser vector â€” å®‰å…¨ ðŸ”';
 
   await plaintext.fill(message);
   await password.fill(secret);
@@ -635,7 +640,7 @@ test('aes-decrypt authenticates independent envelopes and rejects tampering', as
   const badge = page.locator('#ad-badge');
   const status = page.locator('#ad-status');
   const secret = 'independent-decrypt-password';
-  const message = 'Independently encrypted plaintext — 验证';
+  const message = 'Independently encrypted plaintext â€” éªŒè¯';
   const envelope = buildAesEnvelope(message, secret, 10000);
 
   await envelopeInput.fill(JSON.stringify(envelope, null, 2));
@@ -686,5 +691,78 @@ test('aes-decrypt authenticates independent envelopes and rejects tampering', as
   await expect(badge).toBeHidden();
 
   await verifyWorkspaceLayouts(page, 'aes-decrypt', browserName);
+  expect(errors).toEqual([]);
+});
+
+test('password-strength reproduces documented arithmetic and pattern penalties', async (t) => {
+  const { page, errors } = await openWorkspace(t, session, 'password-strength');
+  const password = page.locator('#ps-password');
+  const output = page.locator('#ps-output');
+  const badge = page.locator('#ps-badge');
+  const meter = page.locator('#ps-meter');
+  const initialPassword = await password.inputValue();
+
+  await expect(page.locator('#ps-meter span')).toHaveCount(4);
+
+  await password.fill('password123');
+  await page.locator('#ps-run').click();
+  await expect(output).not.toHaveValue('');
+  let result = JSON.parse(await output.inputValue());
+  expect(result.length).toBe(11);
+  expect(result.poolSize).toBe(36);
+  expect(result.entropyBits).toBe(57);
+  expect(result.score).toBe(1);
+  expect(result.label).toBe('Weak');
+  expect(result.characterSets).toEqual({
+    lowercase: true,
+    uppercase: false,
+    numbers: true,
+    symbols: false,
+  });
+  expect(result.patternsDetected).toEqual([
+    'Dictionary word or popular pattern detected',
+  ]);
+  await expect(badge).toHaveText('Weak');
+  await expect(meter).toHaveClass(/score-1/);
+  await expect(meter).toHaveAttribute(
+    'aria-label',
+    'Password strength score 1 of 4: Weak',
+  );
+
+  await password.fill('C0rr3ct-H0rs3-B@tt3ry-St@pl3!');
+  await page.locator('#ps-run').click();
+  await expect(output).not.toHaveValue('');
+  result = JSON.parse(await output.inputValue());
+  expect(result.length).toBe(29);
+  expect(result.poolSize).toBe(94);
+  expect(result.entropyBits).toBe(190);
+  expect(result.score).toBe(4);
+  expect(result.label).toBe('Very Strong');
+  expect(result.patternsDetected).toEqual([]);
+  await expect(meter).toHaveClass(/score-4/);
+
+  await password.fill('Abcdefghijklmno!42');
+  await page.locator('#ps-run').click();
+  await expect(output).not.toHaveValue('');
+  result = JSON.parse(await output.inputValue());
+  expect(result.entropyBits).toBe(118);
+  expect(result.score).toBe(2);
+  expect(result.label).toBe('Fair');
+  expect(result.patternsDetected).toEqual([
+    'Sequential characters detected (e.g. "1234", "abcd")',
+  ]);
+
+  await password.fill('');
+  await page.locator('#ps-run').click();
+  await expect(page.locator('#ps-status')).toContainText(
+    'Error: Password input is required.',
+  );
+  expect(await output.inputValue()).toBe('');
+
+  await page.locator('#ps-reset').click();
+  expect(await password.inputValue()).toBe(initialPassword);
+  await expect(badge).toBeHidden();
+
+  await verifyWorkspaceLayouts(page, 'password-strength', browserName);
   expect(errors).toEqual([]);
 });
