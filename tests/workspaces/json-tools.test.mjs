@@ -37,6 +37,42 @@ function sortedDeep(value) {
   return value;
 }
 
+function expectedTreeNode(key, value, path = '$') {
+  const currentPath =
+    key !== null
+      ? Array.isArray(value)
+        ? `${path}[${key}]`
+        : `${path}.${key}`
+      : path;
+  if (value === null) {
+    return { key, value: 'null', type: 'null', path: currentPath };
+  }
+  if (Array.isArray(value)) {
+    return {
+      key,
+      type: 'array',
+      count: value.length,
+      path: currentPath,
+      children: value.map((item, index) =>
+        expectedTreeNode(index, item, currentPath),
+      ),
+    };
+  }
+  if (typeof value === 'object') {
+    const keys = Object.keys(value);
+    return {
+      key,
+      type: 'object',
+      count: keys.length,
+      path: currentPath,
+      children: keys.map((childKey) =>
+        expectedTreeNode(childKey, value[childKey], currentPath),
+      ),
+    };
+  }
+  return { key, value, type: typeof value, path: currentPath };
+}
+
 async function expectClipboard(context, page, expected) {
   if (browserName !== 'chromium') return;
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -284,3 +320,105 @@ function formatBytes(text) {
   const index = Math.floor(Math.log(bytes) / Math.log(1024));
   return `${(bytes / Math.pow(1024, index)).toFixed(index === 0 ? 0 : 2)} ${units[index]}`;
 }
+
+test('json tree renders the original hierarchy with safe searchable nodes', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'json-tree',
+  );
+  const input = page.locator('#input');
+  const output = page.locator('#output');
+  const status = page.locator('#status');
+  const preview = page.locator('#interactive-container');
+  const run = page.locator('button.run[data-action="Inspect Tree"]');
+
+  const source = {
+    app: '安全 DevForge',
+    config: { theme: 'dark', limits: { max: 50 } },
+    items: ['one', null, 7],
+    html: '<img src=x onerror="window.__jsonXss=1">',
+    constructor: 'safe',
+  };
+  Object.defineProperty(source, '__proto__', {
+    value: { polluted: true },
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+  await input.fill(JSON.stringify(source));
+  await run.click();
+  await expect(output).toHaveValue(
+    JSON.stringify(expectedTreeNode(null, source), null, 2),
+  );
+  await expect(preview).toBeVisible();
+  await expect(preview.locator('.tree-type').first()).toHaveText('Object {6}');
+  await expect(
+    preview.locator('.tree-node[data-path="$.config.theme"] .tree-val'),
+  ).toHaveText('"dark"');
+  await expect(preview.locator('.tree-node')).toHaveCount(14);
+  expect(await page.evaluate(() => Object.prototype.polluted)).toBeUndefined();
+  expect(await page.evaluate(() => window.__jsonXss)).toBeUndefined();
+  expect(await preview.locator('img').count()).toBe(0);
+
+  await page.locator('#tree-search').fill('dark');
+  await expect(
+    preview.locator('.tree-node[data-path="$.config.theme"]'),
+  ).toBeVisible();
+  await expect(preview.locator('.tree-node[data-path="$.app"]')).toBeHidden();
+  await page.locator('#tree-search').fill('');
+
+  await page.locator('#tree-collapse-all').click();
+  await expect(
+    preview.locator('.tree-node[data-path="$.config"] > .tree-children'),
+  ).toBeHidden();
+  await page.locator('#tree-expand-all').click();
+  await expect(
+    preview.locator('.tree-node[data-path="$.config"] > .tree-children'),
+  ).toBeVisible();
+
+  await page.locator('.view-tab[data-view="raw"]').click();
+  await expect(preview).toBeHidden();
+  await expect(output).toBeVisible();
+  await page.locator('.view-tab[data-view="tree"]').click();
+  await expect(preview).toBeVisible();
+
+  await page.locator('#copy').click();
+  await expectClipboard(context, page, await output.inputValue());
+
+  const pending = page.waitForEvent('download');
+  await page.locator('#download').click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toBe('json-tree-export.json');
+  expect(await readFile(await download.path(), 'utf8')).toBe(
+    await output.inputValue(),
+  );
+
+  await input.fill('{"broken":true,}');
+  await run.click();
+  await expect(status).toContainText('Error:');
+  expect(await output.inputValue()).toBe('');
+  await expect(preview).toBeHidden();
+
+  await input.fill('');
+  await run.click();
+  await expect(status).toContainText(
+    'Error: Input is empty. Enter valid JSON.',
+  );
+
+  await input.fill(JSON.stringify(source));
+  await run.click();
+  await expect(output).toHaveValue(
+    JSON.stringify(expectedTreeNode(null, source), null, 2),
+  );
+
+  await page.locator('#clear').click();
+  expect(await input.inputValue()).toBe('');
+  expect(await output.inputValue()).toBe('');
+  await expect(preview).toBeHidden();
+  await page.locator('#reset').click();
+  expect(await output.inputValue()).toBe('');
+
+  await verifyWorkspaceLayouts(page, 'json-tree', browserName);
+  expect(errors).toEqual([]);
+});

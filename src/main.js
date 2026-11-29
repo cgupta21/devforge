@@ -1133,7 +1133,7 @@ ${
 
           if (t.id === 'json-tree') {
             try {
-              renderTreeViewer(interactiveContainer, JSON.parse(result));
+              renderTreeViewer(interactiveContainer, JSON.parse(input.value));
               interactiveContainer.style.display = 'block';
             } catch {}
           } else if (t.id === 'csv-viewer') {
