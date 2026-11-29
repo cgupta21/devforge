@@ -371,3 +371,76 @@ test('base58 uses the Bitcoin alphabet and preserves leading zero bytes', async 
   });
   expect(errors).toEqual([]);
 });
+
+test('hex encodes exact UTF-8 bytes with case and separator options', async (t) => {
+  const { page, context, errors } = await openWorkspace(t, session, 'hex');
+  const bytes = (text) => Buffer.from(text, 'utf8').toString('hex');
+
+  expect(bytes('DevForge')).toBe('446576466f726765');
+  expect(await runTool(page, 'Encode', 'DevForge')).toBe(bytes('DevForge'));
+  expect(await runTool(page, 'Encode', 'DevForge', { case: 'UPPERCASE' })).toBe(
+    '446576466F726765',
+  );
+  expect(
+    await runTool(page, 'Encode', 'DevForge', {
+      case: 'lowercase',
+      separator: 'Space',
+    }),
+  ).toBe('44 65 76 46 6f 72 67 65');
+  expect(
+    await runTool(page, 'Encode', 'DevForge', {
+      case: 'lowercase',
+      separator: 'Colon',
+    }),
+  ).toBe('44:65:76:46:6f:72:67:65');
+  expect(
+    await runTool(page, 'Encode', 'DevForge', {
+      case: 'lowercase',
+      separator: '0x prefix',
+    }),
+  ).toBe('0x44 0x65 0x76 0x46 0x6f 0x72 0x67 0x65');
+  expect(
+    await runTool(page, 'Encode', 'DevForge', {
+      case: 'UPPERCASE',
+      separator: '0x prefix',
+    }),
+  ).toBe('0x44 0x65 0x76 0x46 0x6F 0x72 0x67 0x65');
+
+  await setOptions(page, { case: 'lowercase', separator: 'None' });
+
+  expect(await runTool(page, 'Encode', '\u0000A')).toBe('0041');
+  expect(bytes('🔥')).toBe('f09f94a5');
+  expect(await runTool(page, 'Encode', '🔥')).toBe('f09f94a5');
+  expect(await runTool(page, 'Decode', 'f09f94a5')).toBe('🔥');
+  expect(await runTool(page, 'Decode', '0041')).toBe('\u0000A');
+  expect(await runTool(page, 'Decode', '44:65:76:46:6f:72:67:65')).toBe(
+    'DevForge',
+  );
+  expect(
+    await runTool(page, 'Decode', '0x44 0x65 0x76 0x46 0x6F 0x72 0x67 0x65'),
+  ).toBe('DevForge');
+
+  await expectFailure(page, 'Encode', '   ');
+  await expectFailure(page, 'Decode', '446');
+  await expectFailure(page, 'Decode', 'zz');
+
+  const finalInput = 'a b\tc\nd';
+  const finalExpected = bytes(finalInput);
+  expect(finalExpected).toBe('61206209630a64');
+  expect(await runTool(page, 'Encode', finalInput)).toBe(finalExpected);
+  expect(await runTool(page, 'Decode', finalExpected)).toBe(finalInput);
+  expect(await runTool(page, 'Encode', finalInput)).toBe(finalExpected);
+
+  await expectClipboard(context, page, finalExpected);
+  await expectDownload(page, 'hex-export.txt', finalExpected);
+  await verifyCommonWorkspace(page, 'hex', {
+    action: 'Encode',
+    input: finalInput,
+    options: { case: 'lowercase', separator: 'None' },
+    defaults: { case: 'lowercase', separator: 'None' },
+    alternateOptions: { case: 'UPPERCASE', separator: 'Colon' },
+    expected: finalExpected,
+    filename: 'hex-export.txt',
+  });
+  expect(errors).toEqual([]);
+});
