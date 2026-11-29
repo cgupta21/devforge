@@ -85,7 +85,8 @@ test('svg-optimizer cleans markup, updates preview, and switches output formats'
   // 7. Test Reset Defaults
   await button('Reset Defaults').click();
   await expect(format).toHaveValue('Optimized SVG Code');
-  expect(await output.textContent()).toContain('fill="#171717"');
+  await expect(input).toHaveValue(/fill="#171717"/);
+  await expect(output).toContainText('fill="#171717"');
 
   // 8. Test Clear
   await button('Clear').click();

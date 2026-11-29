@@ -94,7 +94,9 @@ export async function openWorkspace(test, session, id, options = {}) {
     if (message.type() === 'error') errors.push(message.text());
   });
   await page.goto(origin + '/tools/' + id + '/');
-  await expect(page.locator('#interactive-container')).toBeVisible();
+  await expect(
+    page.locator('#interactive-container:visible, #input:visible'),
+  ).toBeVisible();
   return { context, page, errors };
 }
 
@@ -105,7 +107,7 @@ export async function expectWorkspaceToFit(page, width) {
     viewport: document.documentElement.clientWidth,
     controls: Array.from(
       document.querySelectorAll(
-        '#interactive-container :is(button, input, select, textarea)',
+        ':is(#interactive-container, .editors-area, .toolbar) :is(button, input, select, textarea)',
       ),
     )
       .filter((element) => element.getClientRects().length > 0)
