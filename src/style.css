@@ -3103,6 +3103,18 @@ footer {
   overflow-wrap: anywhere;
 }
 
+.animation-workspace .animated-element {
+  display: grid;
+  place-items: center;
+  width: 80px;
+  height: 80px;
+  border-radius: var(--radius-sm);
+  background: var(--red);
+  border: 2px solid var(--bright);
+  color: #fff;
+  font-weight: 700;
+}
+
 .tr-reference {
   width: 110px;
   border: 1px dashed var(--muted);

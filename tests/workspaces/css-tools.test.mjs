@@ -452,3 +452,76 @@ test('css-unit-converter honors font, viewport and physical unit context', async
   expect(JSON.parse(await output.textContent()).rem).toBe('1rem');
   expect(errors).toEqual([]);
 });
+
+test('css-animation previews its generated keyframes and respects reduced motion', async (test) => {
+  const { page, context, errors } = await openWorkspace(
+    test,
+    session,
+    'css-animation',
+  );
+  const workspace = page.locator('#interactive-container');
+  const output = workspace.locator('.qr-svg-source code');
+  const preview = workspace.locator('.animated-element');
+  const button = (name) => workspace.getByRole('button', { name, exact: true });
+  await expect(output).toContainText('@keyframes industrial-hammer-strike', {
+    timeout: 2000,
+  });
+  await expect(preview).toHaveCSS('animation-name', 'industrial-hammer-strike');
+  await expect(preview).toHaveCSS('animation-duration', '0.8s');
+  await workspace.getByLabel('Preset').selectOption('DevForge Heartbeat Pulse');
+  await expect(preview).toHaveCSS('animation-name', 'devforge-heartbeat-pulse');
+  await workspace
+    .getByText('Advanced animation settings', { exact: true })
+    .click();
+  const keyframes = workspace.getByRole('textbox', {
+    name: 'Keyframes (JSON)',
+  });
+  await keyframes.fill('[{"step":0,"opacity":0.25},{"step":100,"opacity":1}]');
+  await workspace.getByLabel('Direction').selectOption('alternate');
+  await workspace.getByLabel('Iteration').selectOption('2');
+  await expect(output).toContainText('0% { opacity: 0.25; }');
+  await expect(preview).toHaveCSS('animation-direction', 'alternate');
+  await expect(preview).toHaveCSS('animation-iteration-count', '2');
+  const frames = await preview.evaluate((node) =>
+    node.getAnimations()[0].effect.getKeyframes(),
+  );
+  expect(frames.map(({ offset, opacity }) => [offset, opacity])).toEqual([
+    [0, '0.25'],
+    [1, '1'],
+  ]);
+  await button('Pause').click();
+  await expect(preview).toHaveCSS('animation-play-state', 'paused');
+  await button('Replay').click();
+  await expect(preview).toHaveCSS('animation-play-state', 'running');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(preview).toHaveCSS('animation-name', 'none');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const format = workspace.getByLabel('Output Format');
+  await format.selectOption('Keyframes Only');
+  expect(await output.textContent()).toMatch(
+    /^@keyframes devforge-heartbeat-pulse/,
+  );
+  expect(await output.textContent()).not.toContain('animation:');
+  await format.selectOption('animation property only');
+  await expect(output).toHaveText(
+    'animation: devforge-heartbeat-pulse 1.2s ease-in-out 0s 2 alternate both;',
+  );
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await button('Copy CSS').click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      await output.textContent(),
+    );
+  }
+  await format.selectOption('Full Rule with Reduced-Motion');
+  await expect(output).toContainText('@media (prefers-reduced-motion: reduce)');
+  await verifyLayouts(page, 'css-animation');
+  await keyframes.fill('[]');
+  await expect(workspace.getByRole('status')).toContainText(
+    'at least one keyframe',
+  );
+  await expect(button('Copy CSS')).toBeDisabled();
+  await button('Reset Defaults').click();
+  await expect(preview).toHaveCSS('animation-name', 'industrial-hammer-strike');
+  expect(errors).toEqual([]);
+});

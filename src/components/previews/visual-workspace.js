@@ -5611,76 +5611,207 @@ export function mountVisualTool(
       };
       update();
     } else if (tool.id === 'css-animation') {
-      const presetKeys = Object.keys(ANIMATION_PRESETS);
-      let preset = presetKeys[0] || 'fadeIn';
-      let duration = 1.0;
-      let iteration = 'infinite';
-      const update = () => {
-        const p = ANIMATION_PRESETS[preset] || {};
-        const res = buildAnimationCss({
-          preset,
-          duration: `${duration}s`,
-          iterationCount: iteration,
-          timingFunction: p.timingFunction || 'ease',
+      wrapper.classList.add('animation-workspace');
+      statusEl.setAttribute('role', 'status');
+      const full = 'Full Rule with Reduced-Motion';
+      const settings = {};
+      const select = (id, label, values, initial, parent = controlsCol) => {
+        const control = createSelectControl({
+          id,
+          label,
+          value: initial,
+          options: values.map((value) => ({ value, label: value })),
+          onChange: id === 'preset' ? applyPreset : update,
         });
-        const css =
-          typeof res === 'string'
-            ? res
-            : res?.css ||
-              (res?.animation
-                ? `animation: ${res.animation};${res.keyframes ? '\n' + res.keyframes : ''}`
-                : 'animation: none;');
-        setCss(css);
-        const animName = p.name || preset;
-        stageEl.innerHTML = `<style>@keyframes ${animName} { ${p.keyframes || ''} }</style><div style="width:80px;height:80px;background:var(--crimson);border:2px solid var(--accent);border-radius:8px;animation:${animName} ${duration}s ${p.timingFunction || 'ease'} ${iteration};display:grid;place-items:center;color:#fff;font-weight:700;">DEV</div>`;
+        parent.append(control);
+        settings[id] = control.querySelector('select');
       };
-      controlsCol.append(
-        createSelectControl({
-          id: 'anim-pre',
-          label: 'Preset',
-          options: presetKeys.map((k) => ({ value: k, label: k })),
-          value: preset,
-          onChange: (v) => {
-            preset = v;
-            update();
-          },
-        }),
-        createSliderControl({
-          id: 'anim-dur',
-          label: 'Duration (s)',
-          min: 0.1,
-          max: 5,
-          step: 0.1,
-          value: duration,
-          unit: 's',
-          onChange: (v) => {
-            duration = v;
-            update();
-          },
-        }),
-        createSelectControl({
-          id: 'anim-iter',
-          label: 'Iteration',
-          options: [
-            { value: 'infinite', label: 'infinite' },
-            { value: '1', label: '1' },
-            { value: '2', label: '2' },
-            { value: '3', label: '3' },
-          ],
-          value: iteration,
-          onChange: (v) => {
-            iteration = v;
-            update();
-          },
-        }),
+      const names = ANIMATION_PRESETS.map(({ name }) => name);
+      select('preset', 'Preset', names, names[0]);
+
+      const settingsPanel = document.createElement('details');
+      settingsPanel.className = 'pw-advanced';
+      settingsPanel.innerHTML =
+        '<summary>Advanced animation settings</summary>';
+      const number = (id, label, min, value, parent = controlsCol) => {
+        const wrap = document.createElement('label');
+        wrap.className = 'qr-field';
+        wrap.textContent = label;
+        const field = document.createElement('input');
+        field.type = 'number';
+        field.step = '0.1';
+        if (min !== null) field.min = String(min);
+        field.value = String(value);
+        field.oninput = update;
+        settings[id] = field;
+        wrap.append(field);
+        parent.append(wrap);
+      };
+      number('duration', 'Duration (s)', 0, 0.8);
+      select(
+        'iteration',
+        'Iteration',
+        ['infinite', '1', '2', '3', '5', '10'],
+        'infinite',
       );
-      resetBtn.onclick = () => {
-        preset = presetKeys[0] || 'fadeIn';
-        duration = 1.0;
-        iteration = 'infinite';
-        update();
+      number('delay', 'Delay (s)', null, 0, settingsPanel);
+      select(
+        'direction',
+        'Direction',
+        ['normal', 'reverse', 'alternate', 'alternate-reverse'],
+        'normal',
+        settingsPanel,
+      );
+      select(
+        'fillMode',
+        'Fill Mode',
+        ['both', 'none', 'forwards', 'backwards'],
+        'both',
+        settingsPanel,
+      );
+      const addText = (id, label, tag) => {
+        const wrap = document.createElement('label');
+        wrap.className = 'qr-field';
+        wrap.textContent = label;
+        const field = document.createElement(tag);
+        field.spellcheck = false;
+        if (tag === 'textarea') field.rows = 5;
+        field.oninput = update;
+        settings[id] = field;
+        wrap.append(field);
+        settingsPanel.append(wrap);
       };
-      update();
+      addText('timing', 'Timing Function', 'input');
+      addText('keyframes', 'Keyframes (JSON)', 'textarea');
+      controlsCol.append(settingsPanel);
+      select(
+        'format',
+        'Output Format',
+        [full, 'Keyframes Only', 'animation property only'],
+        full,
+      );
+
+      const style = document.createElement('style');
+      const sample = document.createElement('div');
+      sample.className = 'animated-element';
+      sample.textContent = 'DEV';
+      stageEl.append(style, sample);
+      const playback = document.createElement('div');
+      playback.className = 'qr-actions';
+      for (const name of ['Play', 'Pause', 'Replay']) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn-secondary';
+        button.textContent = name;
+        button.onclick = () => {
+          sample.style.animationPlayState =
+            name === 'Pause' ? 'paused' : 'running';
+          if (name === 'Replay') {
+            for (const animation of sample.getAnimations())
+              animation.currentTime = 0;
+          }
+        };
+        playback.append(button);
+      }
+      stageEl.after(playback);
+
+      function update() {
+        let error = '';
+        let keyframes;
+        try {
+          keyframes = JSON.parse(settings.keyframes.value);
+        } catch {
+          error = 'Enter keyframes as a JSON array.';
+        }
+        if (!error && (!Array.isArray(keyframes) || !keyframes.length)) {
+          error = 'Enter at least one keyframe.';
+        }
+        if (
+          !error &&
+          keyframes.some(
+            (frame) =>
+              !frame ||
+              !Number.isFinite(frame.step) ||
+              frame.step < 0 ||
+              frame.step > 100 ||
+              (frame.transform !== undefined &&
+                (typeof frame.transform !== 'string' ||
+                  !CSS.supports('transform', frame.transform))) ||
+              (frame.filter !== undefined &&
+                (typeof frame.filter !== 'string' ||
+                  !CSS.supports('filter', frame.filter) ||
+                  /url\s*\(/i.test(frame.filter))) ||
+              (frame.opacity !== undefined &&
+                (!Number.isFinite(frame.opacity) ||
+                  frame.opacity < 0 ||
+                  frame.opacity > 1)),
+          )
+        ) {
+          error = 'Check keyframe offsets, opacity and CSS values.';
+        }
+        const duration = settings.duration.valueAsNumber;
+        const delay = settings.delay.valueAsNumber;
+        const timing = settings.timing.value.trim();
+        if (
+          !error &&
+          (!Number.isFinite(duration) ||
+            duration < 0 ||
+            !Number.isFinite(delay) ||
+            !CSS.supports('animation-timing-function', timing))
+        ) {
+          error = 'Enter a valid duration, delay and timing function.';
+        }
+        copyBtn.disabled = Boolean(error);
+        statusEl.className = error ? 'qr-status is-error' : 'qr-status';
+        statusEl.textContent = error || 'CSS ready.';
+        if (error) {
+          setCss('');
+          style.textContent = '';
+          return;
+        }
+        const result = buildAnimationCss({
+          name: settings.preset.value,
+          duration: duration + 's',
+          delay: delay + 's',
+          timing,
+          iteration: settings.iteration.value,
+          direction: settings.direction.value,
+          fillMode: settings.fillMode.value,
+          keyframes,
+        });
+        style.textContent = result.fullCss.replaceAll(
+          '.animated-element',
+          '.animation-workspace .animated-element',
+        );
+        setCss(
+          settings.format.value === 'Keyframes Only'
+            ? result.keyframesCss
+            : settings.format.value === 'animation property only'
+              ? result.animationCss
+              : result.fullCss,
+        );
+      }
+
+      function applyPreset() {
+        const preset = ANIMATION_PRESETS.find(
+          ({ name }) => name === settings.preset.value,
+        );
+        settings.duration.value = parseFloat(preset.duration);
+        settings.timing.value = preset.timing;
+        settings.iteration.value = preset.iteration;
+        settings.delay.value = '0';
+        settings.direction.value = 'normal';
+        settings.fillMode.value = 'both';
+        settings.keyframes.value = JSON.stringify(preset.keyframes, null, 2);
+        sample.style.animationPlayState = 'running';
+        update();
+      }
+      resetBtn.onclick = () => {
+        settings.preset.value = names[0];
+        settings.format.value = full;
+        applyPreset();
+      };
+      applyPreset();
     }
   }
 
