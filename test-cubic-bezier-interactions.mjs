@@ -1,9 +1,12 @@
-import { chromium } from 'file:///C:/CG_PROJECT/DevForge/node_modules/playwright/index.mjs';
-import path from 'path';
+import { mkdir } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { test } from 'node:test';
+import {
+  expectWorkspaceToFit,
+  startWorkspaceBrowser,
+} from './tests/workspaces/browser.mjs';
 
-const ARTIFACT_DIR =
-  'C:\\Users\\gupta\\.gemini\\antigravity\\brain\\989fe0b3-ecf2-4fb7-9ecc-d84c1ce11c69\\scratch';
-const URL = 'http://localhost:4173/#cubic-bezier';
+const ARTIFACT_DIR = process.env.DEVFORGE_SCREENSHOTS;
 
 async function setNum(page, id, val) {
   const el = page.locator(`#${id}`);
@@ -11,12 +14,15 @@ async function setNum(page, id, val) {
   await el.dispatchEvent('input');
 }
 
-async function run() {
-  console.log('[Cubic Bézier Test] Launching Chromium...');
-  const browser = await chromium.launch({ headless: true });
+async function run(test) {
+  const browserName = process.env.DEVFORGE_TEST_BROWSER || 'chromium';
+  const { browser, origin } = await startWorkspaceBrowser(test, browserName);
+  const URL = origin + '/tools/cubic-bezier/';
   const context = await browser.newContext({
-    viewport: { width: 1280, height: 900 },
-    permissions: ['clipboard-read', 'clipboard-write'],
+    viewport: { width: 1440, height: 900 },
+    ...(browserName === 'chromium'
+      ? { permissions: ['clipboard-read', 'clipboard-write'] }
+      : {}),
   });
   const page = await context.newPage();
 
@@ -41,7 +47,7 @@ async function run() {
     '[Cubic Bézier Test] T. Checking that generic editors and toolbar are hidden...',
   );
   const editorsVisible = await page
-    .locator('#editorsArea')
+    .locator('#editors-area')
     .isVisible()
     .catch(() => false);
   const toolbarVisible = await page
@@ -76,9 +82,6 @@ async function run() {
   if (!cssText.includes('cubic-bezier(0.25, 0.1, 0.25, 1)')) {
     throw new Error(`Expected Ease curve in default CSS, got: ${cssText}`);
   }
-  await page.screenshot({
-    path: path.join(ARTIFACT_DIR, 'bezier-default-ease.png'),
-  });
 
   // A. Linear preset: cubic-bezier(0, 0, 1, 1)
   console.log('[Cubic Bézier Test] A. Testing Linear preset...');
@@ -88,7 +91,6 @@ async function run() {
   if (!cssText.includes('cubic-bezier(0, 0, 1, 1)')) {
     throw new Error(`Expected Linear curve, got: ${cssText}`);
   }
-  await page.screenshot({ path: path.join(ARTIFACT_DIR, 'bezier-linear.png') });
 
   // C. Ease In preset: cubic-bezier(0.42, 0, 1, 1)
   console.log('[Cubic Bézier Test] C. Testing Ease In preset...');
@@ -116,9 +118,6 @@ async function run() {
   if (!cssText.includes('cubic-bezier(0.42, 0, 0.58, 1)')) {
     throw new Error(`Expected Ease In Out curve, got: ${cssText}`);
   }
-  await page.screenshot({
-    path: path.join(ARTIFACT_DIR, 'bezier-ease-in-out.png'),
-  });
 
   // F. Custom curve: cubic-bezier(0.2, 0.8, 0.4, 1)
   console.log('[Cubic Bézier Test] F. Testing Custom curve input...');
@@ -137,7 +136,6 @@ async function run() {
   if (presetVal !== 'Custom') {
     throw new Error(`Expected preset to switch to Custom, got: ${presetVal}`);
   }
-  await page.screenshot({ path: path.join(ARTIFACT_DIR, 'bezier-custom.png') });
 
   // G. Overshoot curve: cubic-bezier(0.34, 1.56, 0.64, 1)
   console.log('[Cubic Bézier Test] G. Testing Overshoot curve...');
@@ -150,9 +148,6 @@ async function run() {
   if (!cssText.includes('cubic-bezier(0.34, 1.56, 0.64, 1)')) {
     throw new Error(`Expected overshoot curve, got: ${cssText}`);
   }
-  await page.screenshot({
-    path: path.join(ARTIFACT_DIR, 'bezier-overshoot.png'),
-  });
 
   // H. Negative Y coordinate
   console.log('[Cubic Bézier Test] H. Testing Negative Y coordinate...');
@@ -308,23 +303,22 @@ async function run() {
     }
   }
 
-  // Copy CSS test
-  const copyBtn = page.locator('button:has-text("Copy CSS")');
-  await copyBtn.click();
-  const copiedCss = await page
-    .evaluate(() => navigator.clipboard.readText())
-    .catch(() => null);
-  const currentOut = await page.locator('.br-css-output').textContent();
-  console.log(
-    '  Clipboard matches output:',
-    copiedCss ? norm(copiedCss) === norm(currentOut) : 'restricted in env',
-  );
-  if (copiedCss && norm(copiedCss) !== norm(currentOut)) {
-    throw new Error('Clipboard text does not match output CSS!');
+  if (browserName === 'chromium') {
+    // Copy CSS test
+    const copyBtn = page.locator('button:has-text("Copy CSS")');
+    await copyBtn.click();
+    const copiedCss = await page
+      .evaluate(() => navigator.clipboard.readText())
+      .catch(() => null);
+    const currentOut = await page.locator('.br-css-output').textContent();
+    console.log(
+      '  Clipboard matches output:',
+      copiedCss ? norm(copiedCss) === norm(currentOut) : 'restricted in env',
+    );
+    if (!copiedCss || norm(copiedCss) !== norm(currentOut)) {
+      throw new Error('Clipboard text does not match output CSS!');
+    }
   }
-  await page.screenshot({
-    path: path.join(ARTIFACT_DIR, 'bezier-generated-css.png'),
-  });
 
   // Q. Reset Defaults
   console.log('[Cubic Bézier Test] Q. Testing Reset Defaults...');
@@ -341,7 +335,7 @@ async function run() {
 
   // R. Navigation away and return
   console.log('[Cubic Bézier Test] R. Testing Navigation away and return...');
-  await page.goto('http://localhost:4173/#flexbox-playground', {
+  await page.goto(origin + '/#flexbox-playground', {
     waitUntil: 'networkidle',
   });
   await page.waitForSelector('#flex-preview-container', { timeout: 10000 });
@@ -370,72 +364,31 @@ async function run() {
   }
   await page.emulateMedia({ reducedMotion: 'no-preference' });
 
-  // Light theme screenshot
-  console.log('[Cubic Bézier Test] Testing light theme...');
-  const themeToggle = page
-    .locator('#theme-toggle, [data-action="toggle-theme"], .theme-toggle')
-    .first();
-  if (await themeToggle.isVisible()) {
-    await themeToggle.click();
-    await page.waitForTimeout(300);
-    await page.screenshot({
-      path: path.join(ARTIFACT_DIR, 'bezier-light-theme.png'),
-    });
-    await themeToggle.click();
-    await page.waitForTimeout(300);
-  }
-
-  // Multi-resolution screenshots
-  console.log('[Cubic Bézier Test] Capturing multi-resolution screenshots...');
-  // 1. 1440x900 desktop
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.waitForTimeout(200);
-  await page.screenshot({ path: path.join(ARTIFACT_DIR, 'bezier-1440.png') });
-
-  // 2. 1686x1000 desktop
-  await page.setViewportSize({ width: 1686, height: 1000 });
-  await page.waitForTimeout(200);
-  await page.screenshot({ path: path.join(ARTIFACT_DIR, 'bezier-1686.png') });
-
-  // 3. 768x1024 tablet
-  await page.setViewportSize({ width: 768, height: 1024 });
-  await page.waitForTimeout(200);
-  await page.screenshot({ path: path.join(ARTIFACT_DIR, 'bezier-768.png') });
-
-  // 4. 375x812 mobile
-  await page.setViewportSize({ width: 375, height: 812 });
-  await page.waitForTimeout(200);
-  await page.screenshot({ path: path.join(ARTIFACT_DIR, 'bezier-375.png') });
-
-  // Mobile layout screenshot & overflow check
-  console.log('[Cubic Bézier Test] Testing mobile layout (390x844)...');
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(300);
-  const overflowingElements = await page.evaluate(() => {
-    const docWidth = window.innerWidth;
-    const overflowing = [];
-    document.querySelectorAll('*').forEach((el) => {
-      const rect = el.getBoundingClientRect();
-      if (rect.right > docWidth + 1) {
-        overflowing.push({
-          tag: el.tagName,
-          id: el.id,
-          className: el.className,
-          right: Math.round(rect.right),
-          width: Math.round(rect.width),
+  await page.locator('#select-bezier-preset').selectOption('Ease In');
+  const widths = process.env.DEVFORGE_EXPANDED
+    ? [320, 375, 390, 768, 1024, 1440, 1686]
+    : [375, 1440];
+  for (const theme of ['dark', 'light']) {
+    if (theme === 'light')
+      await page.getByRole('button', { name: 'Switch theme' }).click();
+    for (const width of widths) {
+      await expectWorkspaceToFit(page, width);
+      if (
+        ARTIFACT_DIR &&
+        browserName === 'chromium' &&
+        width === (theme === 'light' ? 375 : 1440)
+      ) {
+        await mkdir(ARTIFACT_DIR, { recursive: true });
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.screenshot({
+          path: resolve(
+            ARTIFACT_DIR,
+            'cubic-bezier-' + theme + '-' + width + '.png',
+          ),
+          fullPage: true,
         });
       }
-    });
-    return overflowing.slice(0, 10);
-  });
-  console.log('  Overflowing elements on mobile:', overflowingElements);
-  const mobileOverflow = await page.evaluate(
-    () => document.documentElement.scrollWidth > window.innerWidth,
-  );
-  console.log('  Mobile horizontal overflow:', mobileOverflow);
-  await page.screenshot({ path: path.join(ARTIFACT_DIR, 'bezier-mobile.png') });
-  if (mobileOverflow) {
-    throw new Error('Detected horizontal page overflow on mobile viewport!');
+    }
   }
 
   console.log(
@@ -445,17 +398,9 @@ async function run() {
     throw new Error(`Detected errors: ${JSON.stringify(errors)}`);
   }
 
-  await browser.close();
   console.log(
     '[Cubic Bézier Test] ALL TEST SECTIONS (A-T) PASSED WITH EXIT CODE 0!',
   );
 }
 
-run()
-  .then(() => {
-    process.exit(0);
-  })
-  .catch((e) => {
-    console.error('[Cubic Bézier Test] FAILED:', e);
-    process.exit(1);
-  });
+test('cubic-bezier verifies easing curves, animation and CSS exports', run);
