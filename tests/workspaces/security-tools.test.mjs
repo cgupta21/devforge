@@ -766,3 +766,77 @@ test('password-strength reproduces documented arithmetic and pattern penalties',
   await verifyWorkspaceLayouts(page, 'password-strength', browserName);
   expect(errors).toEqual([]);
 });
+
+function assertRsaKeyPair(publicPem, privatePem, expectedBits) {
+  const publicKey = createPublicKey(publicPem);
+  const privateKey = createPrivateKey(privatePem);
+  expect(publicKey.asymmetricKeyType).toBe('rsa');
+  expect(privateKey.asymmetricKeyType).toBe('rsa');
+  expect(publicKey.asymmetricKeyDetails.modulusLength).toBe(expectedBits);
+  expect(privateKey.asymmetricKeyDetails.modulusLength).toBe(expectedBits);
+  const message = Buffer.from('independent RSA keypair validation');
+  const signature = sign('sha256', message, {
+    key: privateKey,
+    padding: constants.RSA_PKCS1_PSS_PADDING,
+    saltLength: 32,
+  });
+  expect(
+    verify(
+      'sha256',
+      message,
+      {
+        key: publicKey,
+        padding: constants.RSA_PKCS1_PSS_PADDING,
+        saltLength: 32,
+      },
+      signature,
+    ),
+  ).toBe(true);
+}
+
+test('rsa-keygen produces valid, matching RSA-PSS keypairs at 2048 and 3072 bits', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'rsa-keygen',
+  );
+  const size = page.locator('#rk-size');
+  const publicOutput = page.locator('#rk-public');
+  const privateOutput = page.locator('#rk-private');
+  const badge = page.locator('#rk-badge');
+  const status = page.locator('#rk-status');
+
+  await page.locator('#rk-run').click();
+  await expect(publicOutput).not.toHaveValue('');
+  await expect(badge).toHaveText('RSA-PSS 2048-bit');
+  assertRsaKeyPair(
+    await publicOutput.inputValue(),
+    await privateOutput.inputValue(),
+    2048,
+  );
+
+  await page.locator('#rk-copy-public').click();
+  await expect(status).toContainText('Public key copied');
+  await expectClipboard(context, page, await publicOutput.inputValue());
+
+  await size.selectOption('3072');
+  await expect(publicOutput).toHaveValue('');
+  await page.locator('#rk-run').click();
+  await expect(publicOutput).not.toHaveValue('');
+  await expect(badge).toHaveText('RSA-PSS 3072-bit');
+  assertRsaKeyPair(
+    await publicOutput.inputValue(),
+    await privateOutput.inputValue(),
+    3072,
+  );
+
+  await page.locator('#rk-clear').click();
+  expect(await publicOutput.inputValue()).toBe('');
+  expect(await privateOutput.inputValue()).toBe('');
+  await page.locator('#rk-reset').click();
+  expect(await size.inputValue()).toBe('2048');
+  await expect(badge).toBeHidden();
+
+  await verifyWorkspaceLayouts(page, 'rsa-keygen', browserName);
+  expect(errors).toEqual([]);
+});
