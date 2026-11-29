@@ -203,3 +203,84 @@ test('file-checksum hashes text and local binary files with independent digests'
   await verifyWorkspaceLayouts(page, 'file-checksum', browserName);
   expect(errors).toEqual([]);
 });
+
+test('hmac-generator matches RFC 4231 vectors in every algorithm and format', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'hmac-generator',
+  );
+  const message = page.locator('#hg-message');
+  const key = page.locator('#hg-key');
+  const keyFormat = page.locator('#hg-key-format');
+  const algorithm = page.locator('#hg-algorithm');
+  const outputFormat = page.locator('#hg-output-format');
+  const output = page.locator('#hg-output');
+  const rfcVectors = {
+    'SHA-256':
+      'b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7',
+    'SHA-384':
+      'afd03944d84895626b0825f4ab46907f15f9dadbe4101ec682aa034c7cebc59cfaea9ea9076ede7f4af152e8b2fa9cb6',
+    'SHA-512':
+      '87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854',
+  };
+
+  await expect(output).toHaveValue('');
+  await page.locator('#hg-run').click();
+  await expect(output).toHaveValue(
+    createHmac('sha256', 'devforge_shared_secret_key_2026')
+      .update('DevForge Authenticated Payload')
+      .digest('hex'),
+  );
+
+  await message.fill('Hi There');
+  await key.fill('0b'.repeat(20));
+  await keyFormat.selectOption('Hex');
+  for (const [algo, expected] of Object.entries(rfcVectors)) {
+    await algorithm.selectOption(algo);
+    await page.locator('#hg-run').click();
+    await expect(output).toHaveValue(expected);
+  }
+
+  await algorithm.selectOption('SHA-256');
+  await outputFormat.selectOption('Hex (UPPERCASE)');
+  await page.locator('#hg-run').click();
+  await expect(output).toHaveValue(rfcVectors['SHA-256'].toUpperCase());
+
+  await outputFormat.selectOption('Base64');
+  await page.locator('#hg-run').click();
+  await expect(output).toHaveValue(
+    Buffer.from(rfcVectors['SHA-256'], 'hex').toString('base64'),
+  );
+
+  await page.locator('#hg-copy').click();
+  await expect(page.locator('#hg-status')).toHaveText('Copied to clipboard.');
+  await expectClipboard(
+    context,
+    page,
+    Buffer.from(rfcVectors['SHA-256'], 'hex').toString('base64'),
+  );
+
+  await key.fill('not-hex');
+  await page.locator('#hg-run').click();
+  await expect(page.locator('#hg-status')).toContainText('Error:');
+  expect(await output.inputValue()).toBe('');
+
+  await page.locator('#hg-reset').click();
+  expect(await message.inputValue()).toBe('DevForge Authenticated Payload');
+  expect(await key.inputValue()).toBe('devforge_shared_secret_key_2026');
+  await expect(page.locator('#hg-badge')).toBeHidden();
+
+  // An in-flight run must never repopulate output after the form is edited.
+  await page.evaluate(() => {
+    document.querySelector('#hg-run').click();
+    const field = document.querySelector('#hg-message');
+    field.value = 'superseded input';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.waitForTimeout(500);
+  expect(await output.inputValue()).toBe('');
+
+  await verifyWorkspaceLayouts(page, 'hmac-generator', browserName);
+  expect(errors).toEqual([]);
+});

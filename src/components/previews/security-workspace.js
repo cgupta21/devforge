@@ -221,30 +221,49 @@ function wireSecretToggles(root) {
   });
 }
 
+const runners = new WeakMap();
+
 function startWorker(toolId, input, action, options) {
   const worker = new Worker(new URL('../../worker.js', import.meta.url), {
     type: 'module',
   });
+  let finished = false;
+  let settle;
   const promise = new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
       worker.terminate();
-      reject(new Error('Operation exceeded the safety time limit.'));
+    };
+    settle = {
+      resolve: (value) => {
+        finish();
+        resolve(value);
+      },
+      reject: (error) => {
+        finish();
+        reject(error);
+      },
+    };
+    const timer = setTimeout(() => {
+      settle.reject(new Error('Operation exceeded the safety time limit.'));
     }, 60000);
     worker.onmessage = (event) => {
-      clearTimeout(timer);
-      worker.terminate();
       const { result, error } = event.data || {};
-      if (error) reject(new Error(error));
-      else resolve(result);
+      if (error) settle.reject(new Error(error));
+      else settle.resolve(result);
     };
     worker.onerror = (event) => {
-      clearTimeout(timer);
-      worker.terminate();
-      reject(new Error(event.message || 'Worker execution failed.'));
+      settle.reject(new Error(event.message || 'Worker execution failed.'));
     };
     worker.postMessage({ id: toolId, input, action, options });
   });
-  return { worker, promise };
+  return {
+    worker,
+    promise,
+    cancel: () => settle.reject(new Error('Operation superseded.')),
+  };
 }
 
 function createRunner({
@@ -261,19 +280,21 @@ function createRunner({
   const setBusy = (busy) => {
     for (const button of buttons) button.disabled = busy;
   };
-  const reset = () => {
+  const cancel = () => {
     revision += 1;
     if (active) {
-      active.worker.terminate();
+      active.cancel();
       active = null;
     }
     setBusy(false);
+    updateMachineState(document, 'idle', opType);
   };
-  window.addEventListener('pagehide', reset, { once: true });
+  runners.set(root, { cancel });
+  window.addEventListener('pagehide', cancel, { once: true });
   const run = async (input, action, options = {}) => {
     const current = ++revision;
     if (active) {
-      active.worker.terminate();
+      active.cancel();
       active = null;
     }
     setBusy(true);
@@ -294,7 +315,7 @@ function createRunner({
       if (current === revision) setBusy(false);
     }
   };
-  return { run, reset };
+  return { run, cancel };
 }
 
 function bindOutputActions(
@@ -331,7 +352,7 @@ function bindOutputActions(
     downloadButton.addEventListener('click', () => {
       const value = getValue();
       if (!value) return;
-      downloadFile(filename(), value, mime);
+      downloadFile(filename(), value, mime());
       setStatus(status, 'Download prepared.', 'success');
     });
   }
@@ -362,10 +383,14 @@ function bindOutputActions(
 }
 
 function wireInvalidation(root, controls, invalidate) {
+  const cancelAndInvalidate = () => {
+    runners.get(root)?.cancel();
+    invalidate();
+  };
   for (const control of controls) {
     if (!control) continue;
-    control.addEventListener('input', invalidate);
-    control.addEventListener('change', invalidate);
+    control.addEventListener('input', cancelAndInvalidate);
+    control.addEventListener('change', cancelAndInvalidate);
   }
 }
 
@@ -672,10 +697,19 @@ function mountFileChecksum(container, tool) {
   });
 
   fileInput.addEventListener('change', async () => {
+    runners.get(wrapper)?.cancel();
+    output.value = '';
+    setBadge(badge, '');
+    actions.refresh();
     const file = fileInput.files && fileInput.files[0];
     if (!file) {
       fileBytes = null;
       fileName.textContent = 'No file selected — text content is used.';
+      setStatus(
+        status,
+        'File selection cleared. Run to hash the text.',
+        'idle',
+      );
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
@@ -687,8 +721,6 @@ function mountFileChecksum(container, tool) {
     }
     fileBytes = new Uint8Array(await file.arrayBuffer());
     fileName.textContent = `${file.name} — ${fileBytes.length} bytes`;
-    output.value = '';
-    actions.refresh();
     setStatus(
       status,
       'File loaded locally. Run to calculate its checksum.',
@@ -1180,17 +1212,20 @@ function mountJwtVerifier(container, tool) {
         parsed = null;
       }
       const valid = parsed?.valid === true;
-      setBadge(
-        badge,
-        valid ? 'VERIFIED' : 'SIGNATURE INVALID',
-        valid ? 'ok' : 'warn',
-      );
+      const signatureValid = parsed?.signatureValid === true;
+      const verificationStatus = parsed?.status || 'UNKNOWN RESULT';
+      const badgeText = valid
+        ? 'VERIFIED'
+        : signatureValid
+          ? verificationStatus.split(' ')[0]
+          : 'SIGNATURE INVALID';
+      setBadge(badge, badgeText, valid ? 'ok' : 'warn');
       actions.refresh();
       setStatus(
         status,
         valid
           ? 'JWT signature and requested claims are valid.'
-          : 'JWT signature is invalid or requested claims do not match.',
+          : `Verification failed: ${verificationStatus}`,
         valid ? 'success' : 'error',
       );
       updateMachineState(
@@ -1464,7 +1499,7 @@ function mountPasswordStrength(container, tool) {
       hint: 'The password stays in this page and is never stored or sent anywhere.',
     })}
     <div class="sec-meter" id="ps-meter" role="img" aria-label="Password strength score 0 of 4">
-      <span></span><span></span><span></span><span></span><span></span>
+      <span></span><span></span><span></span><span></span>
     </div>
     <div class="sec-actions">
       <button type="button" class="primary" id="ps-run">Analyze Strength</button>
@@ -1874,7 +1909,11 @@ function mountRsaSignature(container, tool) {
       output.value = '';
       setBadge(badge, 'ERROR', 'warn');
       setStatus(status, `Error: ${error.message}`, 'error');
-      updateMachineState(document, 'error', 'signing');
+      updateMachineState(
+        document,
+        'error',
+        operation.value === 'Sign Message' ? 'signing' : 'verification',
+      );
     },
   });
 

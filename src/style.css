@@ -4009,6 +4009,10 @@ footer {
   color: var(--muted);
 }
 
+.sec-badge[hidden] {
+  display: none;
+}
+
 .sec-badge {
   display: inline-flex;
   align-items: center;
@@ -4072,7 +4076,7 @@ footer {
 
 .sec-meter {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
   width: 100%;
 }
