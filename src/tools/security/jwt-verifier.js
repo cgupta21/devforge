@@ -139,13 +139,15 @@ export const jwtVerifierTool = {
         sigBytes,
       );
     } else if (['RS256', 'RS384', 'RS512'].includes(alg)) {
-      // Asymmetric RSA (RS256, RS384, RS512)
+      // Asymmetric RSA (RS256, RS384, RS512) using the RSA-PSS contract.
       const hashMap = { RS256: 'SHA-256', RS384: 'SHA-384', RS512: 'SHA-512' };
       const hashName = hashMap[alg];
+      const saltLengthMap = { 'SHA-256': 32, 'SHA-384': 48, 'SHA-512': 64 };
+      const saltLength = saltLengthMap[hashName] || 32;
       const pubKey = await importRsaPublicKey(secret, hashName);
       const subtle = getSubtleCrypto();
       signatureValid = await subtle.verify(
-        { name: 'RSA-PSS', saltLength: 32 },
+        { name: 'RSA-PSS', saltLength },
         pubKey,
         sigBytes,
         signingInputBytes,
@@ -157,6 +159,11 @@ export const jwtVerifierTool = {
     }
 
     // Validate claims
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    const expired =
+      typeof payload.exp === 'number' && nowSeconds >= payload.exp;
+    const notYetValid =
+      typeof payload.nbf === 'number' && nowSeconds < payload.nbf;
     const claimsValidation = {
       issuerMatch: expectedIss ? payload.iss === expectedIss : null,
       audienceMatch: expectedAud
@@ -164,12 +171,32 @@ export const jwtVerifierTool = {
           ? payload.aud.includes(expectedAud)
           : payload.aud === expectedAud
         : null,
+      expired,
+      notYetValid,
+      expiration: payload.exp ?? null,
+      notBefore: payload.nbf ?? null,
     };
 
-    const isAuthentic =
-      signatureValid &&
+    const claimsMatch =
       claimsValidation.issuerMatch !== false &&
-      claimsValidation.audienceMatch !== false;
+      claimsValidation.audienceMatch !== false &&
+      !expired &&
+      !notYetValid;
+    const isAuthentic = signatureValid && claimsMatch;
+
+    let status;
+    if (!signatureValid) {
+      status = 'FORGED / INVALID (Signature does not match payload and key)';
+    } else if (expired) {
+      status = 'EXPIRED (Signature valid, but token has expired)';
+    } else if (notYetValid) {
+      status = 'NOT YET VALID (Signature valid, but nbf is in the future)';
+    } else if (!claimsMatch) {
+      status =
+        'CLAIMS MISMATCH (Signature valid, but issuer or audience does not match)';
+    } else {
+      status = 'AUTHENTIC (Cryptographic signature matches)';
+    }
 
     return JSON.stringify(
       {
@@ -177,9 +204,7 @@ export const jwtVerifierTool = {
         verified: isAuthentic,
         signatureValid,
         algorithm: alg,
-        status: signatureValid
-          ? 'AUTHENTIC (Cryptographic signature matches)'
-          : 'FORGED / INVALID (Signature does not match payload and key)',
+        status,
         header,
         payload,
         claims: {
