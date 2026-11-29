@@ -37,45 +37,60 @@ export const markdownPreviewTool = {
     });
 
     if (sanitize) {
-      if (typeof window !== 'undefined' && DOMPurify.sanitize) {
-        return DOMPurify.sanitize(rawHtml, {
-          ALLOWED_TAGS: [
-            'h1',
-            'h2',
-            'h3',
-            'h4',
-            'h5',
-            'h6',
-            'p',
-            'a',
-            'b',
-            'strong',
-            'i',
-            'em',
-            'ul',
-            'ol',
-            'li',
-            'table',
-            'thead',
-            'tbody',
-            'tr',
-            'th',
-            'td',
-            'blockquote',
-            'code',
-            'pre',
-            'hr',
-            'br',
-            'span',
-          ],
-          ALLOWED_ATTR: ['href', 'title', 'class', 'align'],
-          FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed'],
-          FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover'],
-        });
+      if (
+        typeof DOMPurify !== 'undefined' &&
+        (DOMPurify.sanitize || typeof DOMPurify === 'function')
+      ) {
+        const purify = DOMPurify.sanitize
+          ? DOMPurify
+          : typeof window !== 'undefined'
+            ? DOMPurify(window)
+            : typeof self !== 'undefined'
+              ? DOMPurify(self)
+              : null;
+        if (purify && purify.sanitize) {
+          return purify.sanitize(rawHtml, {
+            ALLOWED_TAGS: [
+              'h1',
+              'h2',
+              'h3',
+              'h4',
+              'h5',
+              'h6',
+              'p',
+              'a',
+              'b',
+              'strong',
+              'i',
+              'em',
+              'ul',
+              'ol',
+              'li',
+              'table',
+              'thead',
+              'tbody',
+              'tr',
+              'th',
+              'td',
+              'blockquote',
+              'code',
+              'pre',
+              'hr',
+              'br',
+              'span',
+            ],
+            ALLOWED_ATTR: ['href', 'title', 'class', 'align'],
+            FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed'],
+            FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover'],
+          });
+        }
       }
-      // Node environment fallback for unit tests
+      // Regex-based sanitization fallback (Worker or Node without full DOM)
       return rawHtml
         .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
+        .replace(/<img\b[^>]*>/gi, '')
+        .replace(/on\w+\s*=\s*["'][^"']*["']/gi, '')
+        .replace(/on\w+\s*=\s*[^>\s]+/gi, '')
         .replace(/javascript:/gi, '');
     }
 

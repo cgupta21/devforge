@@ -876,7 +876,25 @@ export const allToolsMetadata = [
     desc: 'Analyze source code lines: total lines, blank lines, comment lines, and average line length.',
     actions: ['Analyze Code'],
     example: 'function add(a, b) {\n  // return sum\n  return a + b;\n}',
-    options: [],
+    options: [
+      {
+        id: 'language',
+        label: 'Source Language',
+        type: 'select',
+        choices: [
+          'JavaScript',
+          'TypeScript',
+          'HTML',
+          'CSS',
+          'Python',
+          'Java',
+          'C',
+          'C++',
+          'SQL',
+        ],
+        default: 'JavaScript',
+      },
+    ],
   },
 
   // JSON Suite (8 tools)

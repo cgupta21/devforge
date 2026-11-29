@@ -41,8 +41,8 @@ export const findReplaceTool = {
     }
 
     let text = input;
-    let find = '';
-    let replace = '';
+    let find = options.find || '';
+    let replace = options.replace || '';
     let useRegex = Boolean(options.useRegex);
     let matchCase = Boolean(options.matchCase);
 
