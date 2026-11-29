@@ -3400,6 +3400,30 @@ footer {
   border-color: #94a3b8;
 }
 
+.light
+  .qr-workspace
+  :is(
+    .visual-preview-col,
+    .qr-svg-source,
+    .color-input-row input[type='text'],
+    .slider-input-row input[type='number']
+  ) {
+  background: var(--panel);
+  color: var(--text);
+}
+
+.light .qr-workspace .qr-status.is-success {
+  color: #17653a;
+}
+
+.light .qr-workspace .qr-status.is-error {
+  color: var(--red);
+}
+
+.light .qr-workspace .qr-warning {
+  color: #744810;
+}
+
 /* Phase 13.3.11 Password Generator Workspace */
 .pw-checks {
   display: flex;

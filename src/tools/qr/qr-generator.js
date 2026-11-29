@@ -10,6 +10,10 @@ function escapeWifiValue(val) {
   return String(val || '').replace(/([\\;,:"])/g, '\\$1');
 }
 
+function escapeVCardText(value) {
+  return value.replace(/([\\;,])/g, '\\$1').replace(/\r\n|\r|\n/g, '\\n');
+}
+
 /**
  * Builds a standardized QR payload string for the selected data type.
  */
@@ -27,11 +31,18 @@ export function buildQrPayload(mode, fields = {}) {
     case 'email': {
       const to = (fields.email || '').trim();
       if (!to) throw new Error('Email address is required.');
-      const params = new URLSearchParams();
-      if (fields.subject) params.set('subject', fields.subject);
-      if (fields.body) params.set('body', fields.body);
-      const qs = params.toString();
-      return qs ? `mailto:${to}?${qs}` : `mailto:${to}`;
+      const address = encodeURIComponent(to).replace('%40', '@');
+      const params = [];
+      if (fields.subject) {
+        params.push('subject=' + encodeURIComponent(fields.subject));
+      }
+      if (fields.body) {
+        const body = fields.body.replace(/\r\n|\r|\n/g, '\r\n');
+        params.push('body=' + encodeURIComponent(body));
+      }
+      return (
+        'mailto:' + address + (params.length ? '?' + params.join('&') : '')
+      );
     }
     case 'phone': {
       const phone = (fields.phone || '').trim();
@@ -52,29 +63,30 @@ export function buildQrPayload(mode, fields = {}) {
       const lines = [
         'BEGIN:VCARD',
         'VERSION:3.0',
-        `N:${last};${first};;;`,
-        `FN:${full}`,
+        'N:' + escapeVCardText(last) + ';' + escapeVCardText(first) + ';;;',
+        'FN:' + escapeVCardText(full),
       ];
       if (fields.phone) lines.push(`TEL:${fields.phone.trim()}`);
       if (fields.email) lines.push(`EMAIL:${fields.email.trim()}`);
-      if (fields.org) lines.push(`ORG:${fields.org.trim()}`);
+      if (fields.org) lines.push('ORG:' + escapeVCardText(fields.org.trim()));
       if (fields.url) lines.push(`URL:${fields.url.trim()}`);
       lines.push('END:VCARD');
-      return lines.join('\n');
+      return lines.join('\r\n');
     }
     case 'url':
     case 'text':
     default: {
-      const text = (fields.text ?? '').trim();
-      if (!text)
+      const text = fields.text ?? '';
+      if (!text.trim())
         throw new Error('Input text or URL for QR code cannot be empty.');
-      return text;
+      return mode === 'url' ? text.trim() : text;
     }
   }
 }
 
 function hexToRgb(hex) {
-  const clean = String(hex || '').replace('#', '');
+  let clean = String(hex || '').replace('#', '');
+  if (/^[0-9a-f]{3}$/i.test(clean)) clean = clean.replace(/./g, '$&$&');
   if (!/^[0-9a-fA-F]{6}$/.test(clean)) return { r: 0, g: 0, b: 0 };
   return {
     r: parseInt(clean.slice(0, 2), 16),
@@ -165,9 +177,9 @@ export const qrGeneratorTool = {
     };
 
     if (fmt === 'Data URL (PNG)') {
-      return await QRCode.toDataURL(input.trim(), qrOpts);
+      return await QRCode.toDataURL(input, qrOpts);
     }
 
-    return await QRCode.toString(input.trim(), { ...qrOpts, type: 'svg' });
+    return await QRCode.toString(input, { ...qrOpts, type: 'svg' });
   },
 };

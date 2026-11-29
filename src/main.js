@@ -542,6 +542,7 @@ function openTool(t) {
   nav();
 
   const isFav = favorites.includes(t.id);
+  const usesQrWorkspace = t.id === 'qr-generator';
 
   const actionButtons = t.actions
     .map(
@@ -551,7 +552,7 @@ function openTool(t) {
     .join('');
 
   let optionsHtml = '';
-  if (t.id !== 'qr-generator' && t.options && t.options.length > 0) {
+  if (!usesQrWorkspace && t.options && t.options.length > 0) {
     optionsHtml =
       `<div class="toolbar-options">` +
       t.options
@@ -617,7 +618,7 @@ function openTool(t) {
 
   $('#main').innerHTML = `
 <nav class="breadcrumb-bar" aria-label="Breadcrumb">
-  <a class="back" href="#">← Tool directory</a>
+  <a class="back" href="/">← Tool directory</a>
   <span class="bc-sep">/</span>
   <span class="bc-cat">${t.category}</span>
   <span class="bc-sep">/</span>
@@ -639,7 +640,10 @@ function openTool(t) {
   ${renderMachineHtml()}
 </section>
 
-<div class="toolbar">
+${
+  usesQrWorkspace
+    ? ''
+    : `<div class="toolbar">
   <div class="actions">${actionButtons}</div>
   ${optionsHtml}
   <div class="toolbar-secondary">
@@ -647,12 +651,16 @@ function openTool(t) {
     <label class="ghost file" title="Upload local file"><span class="btn-icon">${icons.upload}</span> Import<input id="file" type="file" hidden></label>
     <button id="clear" class="ghost" title="Clear inputs and outputs"><span class="btn-icon">${icons.clear}</span> Clear</button>
   </div>
-</div>
+</div>`
+}
 
 ${viewTabsHtml}
 <div id="interactive-container" class="interactive-view-container" style="display:none;"></div>
 
-<div class="editors" id="editors-area">
+${
+  usesQrWorkspace
+    ? ''
+    : `<div class="editors" id="editors-area">
   <section class="editor-panel" id="panel-input">
     <div class="editor-head">
       <div class="editor-head-left">
@@ -695,7 +703,8 @@ ${viewTabsHtml}
     </div>
   </section>
 </div>
-<p id="status" role="status">Ready. Processing takes place strictly in your browser.</p>
+<p id="status" role="status">Ready. Processing takes place strictly in your browser.</p>`
+}
 `;
 
   // Favorite toggle in workspace
@@ -709,6 +718,11 @@ ${viewTabsHtml}
     $('#tool-fav').innerHTML = nowFav ? icons.star : icons.starOutline;
     nav();
   };
+
+  if (usesQrWorkspace) {
+    mountVisualTool($('#interactive-container'), t);
+    return;
+  }
 
   const input = $('#input');
   enhanceTextareaKeyboard(input);
@@ -800,7 +814,6 @@ ${viewTabsHtml}
   });
 
   const customVisualGenerators = [
-    'qr-generator',
     'password',
     'token',
     'nanoid',
@@ -822,7 +835,7 @@ ${viewTabsHtml}
     if (customVisualGenerators.includes(t.id) && editorsArea) {
       editorsArea.style.display = 'none';
     }
-    if (t.id !== 'qr-generator' && customVisualGenerators.includes(t.id)) {
+    if (customVisualGenerators.includes(t.id)) {
       const tb = $('.toolbar');
       if (tb) tb.style.display = 'none';
     }

@@ -57,6 +57,7 @@ import {
   buildQrPayload,
   checkQrScannability,
 } from '../../tools/qr/qr-generator.js';
+import { copyToClipboard, downloadFile } from '../../core/file-utils.js';
 import { updateMachineState } from '../machine.js';
 import { generatePassword } from '../../tools/generators/password.js';
 import { randomTokenTool } from '../../tools/generators/token.js';
@@ -3400,18 +3401,24 @@ export function mountVisualTool(
 
   // ── 9. QR Code Generator ─────────────────────────────────────────
   else if (tool.id === 'qr-generator') {
-    const state = {
+    wrapper.classList.add('qr-workspace');
+    const defaults = {
       mode: 'url',
       size: 512,
       ec: 'M',
       dark: '#000000',
       light: '#ffffff',
       margin: 4,
+    };
+    const state = {
+      ...defaults,
       viewSource: false,
       isStale: false,
       lastPngUrl: '',
+      lastPngBytes: null,
       lastSvg: '',
     };
+    let revision = 0;
 
     const addSectionHeading = (num, title) => {
       const h = document.createElement('div');
@@ -3449,8 +3456,8 @@ export function mountVisualTool(
     addSectionHeading(2, 'Enter content');
     controlsCol.appendChild(formWrap);
 
-    const fieldValues = {
-      url: { text: 'https://devforge-tools.pages.dev/' },
+    const defaultFields = () => ({
+      url: { text: tool.example },
       text: { text: 'Hello from DevForge!' },
       wifi: { ssid: '', password: '', encryption: 'WPA', hidden: false },
       email: { email: '', subject: '', body: '' },
@@ -3464,7 +3471,8 @@ export function mountVisualTool(
         org: '',
         url: '',
       },
-    };
+    });
+    let fieldValues = defaultFields();
 
     const makeInput = (
       label,
@@ -3485,6 +3493,7 @@ export function mountVisualTool(
           : document.createElement('input');
       inp.id = id;
       if (type !== 'textarea') inp.type = type;
+      if (label.endsWith(' *')) inp.required = true;
       inp.placeholder = placeholder;
       inp.value = fieldValues[state.mode][key] || '';
       inp.oninput = () => {
@@ -3495,7 +3504,9 @@ export function mountVisualTool(
       if (helper) {
         const help = document.createElement('small');
         help.className = 'qr-helper';
+        help.id = id + '-help';
         help.textContent = helper;
+        inp.setAttribute('aria-describedby', help.id);
         wrap.appendChild(help);
       }
       return wrap;
@@ -3526,9 +3537,15 @@ export function mountVisualTool(
         formWrap.appendChild(
           makeInput('Network Name (SSID) *', 'ssid', 'MyWiFiNetwork'),
         );
-        formWrap.appendChild(
-          makeInput('Password', 'password', 'Wi-Fi password', 'password'),
+        const passwordField = makeInput(
+          'Password',
+          'password',
+          'Wi-Fi password',
+          'password',
         );
+        const passwordInput = passwordField.querySelector('input');
+        passwordInput.disabled = fieldValues.wifi.encryption === 'nopass';
+        formWrap.appendChild(passwordField);
         formWrap.appendChild(
           createSelectControl({
             id: 'qr-wifi-sec',
@@ -3541,10 +3558,22 @@ export function mountVisualTool(
             value: fieldValues.wifi.encryption,
             onChange: (v) => {
               fieldValues.wifi.encryption = v;
+              passwordInput.disabled = v === 'nopass';
               markStale();
             },
           }),
         );
+        const hiddenNetwork = document.createElement('label');
+        hiddenNetwork.className = 'opt-checkbox';
+        const hiddenCheckbox = document.createElement('input');
+        hiddenCheckbox.type = 'checkbox';
+        hiddenCheckbox.checked = fieldValues.wifi.hidden;
+        hiddenCheckbox.onchange = () => {
+          fieldValues.wifi.hidden = hiddenCheckbox.checked;
+          markStale();
+        };
+        hiddenNetwork.append(hiddenCheckbox, ' Hidden network');
+        formWrap.appendChild(hiddenNetwork);
       } else if (state.mode === 'email') {
         formWrap.appendChild(
           makeInput('Email Address *', 'email', 'name@example.com', 'email'),
@@ -3567,7 +3596,7 @@ export function mountVisualTool(
           makeInput('Message (optional)', 'message', 'SMS text...', 'textarea'),
         );
       } else if (state.mode === 'vcard') {
-        formWrap.appendChild(makeInput('First Name *', 'firstName', 'Ada'));
+        formWrap.appendChild(makeInput('First Name', 'firstName', 'Ada'));
         formWrap.appendChild(makeInput('Last Name', 'lastName', 'Lovelace'));
         formWrap.appendChild(
           makeInput('Phone', 'phone', '+15551234567', 'tel'),
@@ -3662,7 +3691,20 @@ export function mountVisualTool(
     resetBtn.type = 'button';
     resetBtn.className = 'btn-secondary';
     resetBtn.textContent = 'Reset Defaults';
-    btnRow.append(genBtn, resetBtn);
+    const exampleBtn = document.createElement('button');
+    exampleBtn.type = 'button';
+    exampleBtn.className = 'btn-secondary';
+    exampleBtn.textContent = 'Example';
+    const importBtn = document.createElement('button');
+    importBtn.type = 'button';
+    importBtn.className = 'btn-secondary';
+    importBtn.textContent = 'Import Text File';
+    const importInput = document.createElement('input');
+    importInput.type = 'file';
+    importInput.hidden = true;
+    importInput.accept = 'text/*,.txt,.md,.csv,.json,.xml,.yaml,.yml';
+    importInput.setAttribute('aria-label', 'Import text file');
+    btnRow.append(genBtn, resetBtn, exampleBtn, importBtn, importInput);
     controlsCol.appendChild(btnRow);
 
     // Right column: Visual QR Preview + Actions + Optional SVG Source
@@ -3675,7 +3717,7 @@ export function mountVisualTool(
             <span>Enter your content and click Generate QR Code to get started.</span>
           </div>
         </div>
-        <pre class="qr-svg-source" hidden><code></code></pre>
+        <pre id="qr-svg-source" class="qr-svg-source" hidden><code></code></pre>
         <div class="qr-warning" hidden></div>
         <div class="qr-status" role="status" aria-live="polite">Ready</div>
         <div class="qr-actions">
@@ -3683,7 +3725,7 @@ export function mountVisualTool(
           <button type="button" class="btn-secondary qr-dl-svg" disabled>Download SVG</button>
           <button type="button" class="btn-secondary qr-copy-img" disabled>Copy Image</button>
           <button type="button" class="btn-secondary qr-copy-svg" disabled>Copy SVG</button>
-          <button type="button" class="btn-secondary qr-toggle-src" disabled>View SVG Source</button>
+          <button type="button" class="btn-secondary qr-toggle-src" aria-controls="qr-svg-source" aria-expanded="false" disabled>View SVG Source</button>
           <button type="button" class="btn-secondary qr-clear" disabled>Clear</button>
         </div>
       </div>
@@ -3697,23 +3739,59 @@ export function mountVisualTool(
     const warnEl = previewCol.querySelector('.qr-warning');
     const statusEl = previewCol.querySelector('.qr-status');
     const toggleSrcBtn = previewCol.querySelector('.qr-toggle-src');
+    const clearBtn = previewCol.querySelector('.qr-clear');
     const actionBtns = Array.from(
-      previewCol.querySelectorAll('.qr-actions button'),
+      previewCol.querySelectorAll('.qr-actions button:not(.qr-clear)'),
     );
+
+    const setStatus = (message, kind = '') => {
+      statusEl.className = kind ? 'qr-status is-' + kind : 'qr-status';
+      statusEl.textContent = message;
+    };
 
     const setActionsEnabled = (enabled) => {
       for (const b of actionBtns) b.disabled = !enabled;
+      clearBtn.disabled = !state.lastPngUrl;
+    };
+
+    const showSource = (show) => {
+      state.viewSource = show;
+      stageEl.hidden = show;
+      srcEl.hidden = !show;
+      toggleSrcBtn.setAttribute('aria-expanded', String(show));
+      toggleSrcBtn.textContent = show ? 'Visual Preview' : 'View SVG Source';
     };
 
     const markStale = () => {
-      if (!state.lastPngUrl) return;
+      revision++;
       state.isStale = true;
       setActionsEnabled(false);
-      statusEl.textContent =
-        'Content or settings changed — click Generate QR Code to update.';
+      if (state.lastPngUrl) {
+        setStatus(
+          'Content or settings changed — click Generate QR Code to update.',
+        );
+      }
     };
 
+    const isValidHex = (value) =>
+      /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value.trim());
+    const colorFields = [darkCtrl, lightCtrl].map((control) =>
+      control.querySelector('input[type="text"]'),
+    );
+    const marginField = marginCtrl.querySelector('input[type="number"]');
+    for (const field of colorFields) {
+      field.addEventListener('input', () => {
+        if (!isValidHex(field.value)) markStale();
+      });
+    }
+    marginField.addEventListener('input', () => {
+      if (marginField.value === '') markStale();
+    });
+
     const generateQr = async () => {
+      const request = ++revision;
+      state.isStale = true;
+      setActionsEnabled(false);
       try {
         if (state.mode === 'url') {
           const rawUrl = (fieldValues.url.text || '').trim();
@@ -3726,24 +3804,29 @@ export function mountVisualTool(
               'Please enter a valid URL starting with https:// or http://.',
             );
           }
-          if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          if (
+            !/^https?:\/\//i.test(rawUrl) ||
+            !['http:', 'https:'].includes(parsed.protocol)
+          ) {
             throw new Error('Website URL must start with https:// or http://.');
           }
         }
 
         const payload = buildQrPayload(state.mode, fieldValues[state.mode]);
+        if (formWrap.querySelector('[type="email"]:invalid')) {
+          throw new Error('Please enter a valid email address.');
+        }
+        if (!marginField.validity.valid || marginField.value === '') {
+          throw new Error('Quiet zone must be a whole number from 0 to 8.');
+        }
+        if (colorFields.some((field) => !isValidHex(field.value))) {
+          throw new Error('Enter a hex color such as #123 or #112233.');
+        }
         const { warnings } = checkQrScannability(
           state.dark,
           state.light,
           state.margin,
         );
-        if (warnings.length) {
-          warnEl.textContent = warnings.join(' ');
-          warnEl.hidden = false;
-        } else {
-          warnEl.hidden = true;
-        }
-
         const opts = {
           errorCorrectionLevel: state.ec,
           width: state.size,
@@ -3763,6 +3846,18 @@ export function mountVisualTool(
           }),
         ]);
 
+        if (request !== revision || !container.isConnected) return;
+        const pngBytes = Uint8Array.from(
+          atob(pngUrl.slice(pngUrl.indexOf(',') + 1)),
+          (character) => character.charCodeAt(0),
+        );
+        // The PNG header stores image width after its signature and IHDR prefix.
+        // The encoder falls back to its default scale if the modules do not fit.
+        const imageWidth = new DataView(pngBytes.buffer).getUint32(16);
+        if (imageWidth > opts.width) {
+          throw new Error('Choose a larger image size for this QR code.');
+        }
+        state.lastPngBytes = pngBytes;
         state.lastPngUrl = pngUrl;
         state.lastSvg = svgStr;
         state.isStale = false;
@@ -3770,114 +3865,140 @@ export function mountVisualTool(
         imgEl.hidden = false;
         emptyEl.hidden = true;
         srcCodeEl.textContent = svgStr;
+        warnEl.textContent = warnings.join(' ');
+        warnEl.hidden = warnings.length === 0;
         setActionsEnabled(true);
-        if (inputEl) inputEl.value = payload;
-        if (outputEl) outputEl.value = svgStr;
-        if (updateStatsFn) updateStatsFn();
-        statusEl.textContent = `Generated ${state.size}×${state.size}px QR (${state.ec} error correction)`;
+        setStatus(
+          `Generated ${opts.width}×${opts.width}px QR (${opts.errorCorrectionLevel} error correction)`,
+          'success',
+        );
       } catch (err) {
-        statusEl.textContent = err.message || 'Failed to generate QR code.';
+        if (request === revision && container.isConnected) {
+          setStatus(err.message || 'Failed to generate QR code.', 'error');
+        }
       }
     };
 
     genBtn.onclick = generateQr;
 
-    resetBtn.onclick = () => {
-      state.mode = 'url';
-      state.size = 512;
-      state.ec = 'M';
-      state.dark = '#000000';
-      state.light = '#ffffff';
-      state.margin = 4;
-      fieldValues.url.text = 'https://devforge-tools.pages.dev/';
-      modeSelect.querySelector('select').value = 'url';
-      sizeCtrl.querySelector('select').value = '512';
-      ecCtrl.querySelector('select').value = 'M';
-      darkCtrl.querySelector('input[type="color"]').value = '#000000';
-      lightCtrl.querySelector('input[type="color"]').value = '#ffffff';
-      marginCtrl.querySelector('input[type="range"]').value = '4';
+    const setMode = (mode) => {
+      state.mode = mode;
+      modeSelect.querySelector('select').value = mode;
       renderFields();
+    };
+
+    resetBtn.onclick = () => {
+      Object.assign(state, defaults);
+      fieldValues = defaultFields();
+      setMode(defaults.mode);
+      sizeCtrl.querySelector('select').value = String(defaults.size);
+      ecCtrl.querySelector('select').value = defaults.ec;
+      for (const [control, value] of [
+        [darkCtrl, defaults.dark],
+        [lightCtrl, defaults.light],
+        [marginCtrl, defaults.margin],
+      ]) {
+        for (const input of control.querySelectorAll('input'))
+          input.value = value;
+      }
+      showSource(false);
       generateQr();
     };
 
-    const triggerDownload = (blob, filename) => {
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    exampleBtn.onclick = () => {
+      fieldValues.url.text = tool.example;
+      setMode('url');
+      markStale();
     };
 
-    previewCol.querySelector('.qr-dl-png').onclick = async () => {
-      if (!state.lastPngUrl || state.isStale) return;
-      const res = await fetch(state.lastPngUrl);
-      const blob = await res.blob();
-      triggerDownload(blob, 'devforge-qr.png');
+    importBtn.onclick = () => importInput.click();
+    importInput.onchange = async () => {
+      const file = importInput.files[0];
+      if (!file) return;
+      importInput.value = '';
+      if (file.size > 5 * 1024 * 1024) {
+        setStatus('Maximum file size is 5 MB.', 'error');
+        return;
+      }
+      markStale();
+      const request = revision;
+      try {
+        const text = await file.text();
+        if (request !== revision || !container.isConnected) return;
+        fieldValues.text.text = text;
+        setMode('text');
+        setStatus('Text imported. Generate the QR code to encode it.');
+      } catch {
+        if (request === revision && container.isConnected) {
+          setStatus('Unable to read the selected text file.', 'error');
+        }
+      }
+    };
+
+    previewCol.querySelector('.qr-dl-png').onclick = () => {
+      if (!state.lastPngBytes || state.isStale) return;
+      downloadFile('devforge-qr.png', state.lastPngBytes, 'image/png');
     };
 
     previewCol.querySelector('.qr-dl-svg').onclick = () => {
       if (!state.lastSvg || state.isStale) return;
-      const blob = new Blob([state.lastSvg], {
-        type: 'image/svg+xml;charset=utf-8',
-      });
-      triggerDownload(blob, 'devforge-qr.svg');
+      downloadFile(
+        'devforge-qr.svg',
+        state.lastSvg,
+        'image/svg+xml;charset=utf-8',
+      );
     };
 
     previewCol.querySelector('.qr-copy-img').onclick = async () => {
-      if (!state.lastPngUrl || state.isStale) return;
+      if (!state.lastPngBytes || state.isStale) return;
+      const request = revision;
       try {
         if (!navigator.clipboard || typeof ClipboardItem === 'undefined') {
           throw new Error('Image clipboard not supported in this browser.');
         }
-        const res = await fetch(state.lastPngUrl);
-        const blob = await res.blob();
+        const blob = new Blob([state.lastPngBytes], { type: 'image/png' });
         await navigator.clipboard.write([
           new ClipboardItem({ 'image/png': blob }),
         ]);
-        statusEl.textContent = 'QR image copied to clipboard.';
-      } catch (err) {
-        statusEl.textContent =
-          err.message || 'Unable to copy image; use Download PNG.';
+        if (request === revision)
+          setStatus('QR image copied to clipboard.', 'success');
+      } catch {
+        if (request === revision) {
+          setStatus('Unable to copy image. Use Download PNG.', 'error');
+        }
       }
     };
 
     previewCol.querySelector('.qr-copy-svg').onclick = async () => {
       if (!state.lastSvg || state.isStale) return;
-      try {
-        await navigator.clipboard.writeText(state.lastSvg);
-        statusEl.textContent = 'SVG source copied to clipboard.';
-      } catch {
-        statusEl.textContent = 'Unable to copy SVG source.';
+      const request = revision;
+      const copied = await copyToClipboard(state.lastSvg);
+      if (request === revision) {
+        setStatus(
+          copied
+            ? 'SVG source copied to clipboard.'
+            : 'Unable to copy SVG source.',
+          copied ? 'success' : 'error',
+        );
       }
     };
 
-    toggleSrcBtn.onclick = () => {
-      state.viewSource = !state.viewSource;
-      stageEl.hidden = state.viewSource;
-      srcEl.hidden = !state.viewSource;
-      toggleSrcBtn.textContent = state.viewSource
-        ? 'Visual Preview'
-        : 'View SVG Source';
-    };
+    toggleSrcBtn.onclick = () => showSource(!state.viewSource);
 
-    previewCol.querySelector('.qr-clear').onclick = () => {
+    clearBtn.onclick = () => {
+      revision++;
       state.lastPngUrl = '';
+      state.lastPngBytes = null;
       state.lastSvg = '';
       state.isStale = false;
-      state.viewSource = false;
-      stageEl.hidden = false;
-      srcEl.hidden = true;
-      toggleSrcBtn.textContent = 'View SVG Source';
+      showSource(false);
       imgEl.removeAttribute('src');
       imgEl.hidden = true;
       emptyEl.hidden = false;
       srcCodeEl.textContent = '';
       warnEl.hidden = true;
       setActionsEnabled(false);
-      statusEl.textContent = 'Cleared.';
+      setStatus('Cleared.');
     };
 
     generateQr();

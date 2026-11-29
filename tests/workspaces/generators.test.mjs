@@ -1,0 +1,364 @@
+import { mkdir, readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { before, test } from 'node:test';
+import { expect } from '@playwright/test';
+import jsQR from 'jsqr';
+import {
+  expectWorkspaceToFit,
+  openWorkspace,
+  startWorkspaceBrowser,
+} from './browser.mjs';
+
+const browserName = process.env.DEVFORGE_TEST_BROWSER || 'chromium';
+const defaultQr = 'https://devforge-tools.pages.dev/';
+const layouts = [320, 375, 390, 768, 1024, 1440, 1686];
+let session;
+
+before(async (test) => {
+  session = await startWorkspaceBrowser(test, browserName);
+});
+
+async function decodeQr(page, source) {
+  const { pixels, width, height } = await page.evaluate(async (source) => {
+    const img = new Image();
+    img.src = source;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const context = canvas.getContext('2d');
+    context.drawImage(img, 0, 0);
+    return {
+      pixels: Array.from(
+        context.getImageData(0, 0, canvas.width, canvas.height).data,
+      ),
+      width: canvas.width,
+      height: canvas.height,
+    };
+  }, source);
+  return {
+    data: jsQR(Uint8ClampedArray.from(pixels), width, height)?.data,
+    width,
+    height,
+  };
+}
+
+function qrControls(page) {
+  const workspace = page.locator('#interactive-container');
+  return {
+    workspace,
+    image: workspace.getByRole('img', { name: 'Generated QR Code' }),
+    status: workspace.getByRole('status'),
+    type: workspace.getByLabel('Data Type'),
+    generate: workspace.getByRole('button', { name: 'Generate QR Code' }),
+    svg: workspace.locator('.qr-svg-source code'),
+    button: (name) => workspace.getByRole('button', { name, exact: true }),
+  };
+}
+
+async function generateQr(qr, expectedStatus) {
+  await qr.generate.click();
+  await expect(qr.status).toHaveText(expectedStatus);
+}
+
+test('qr-generator decodes defaults and every supported content type', async (test) => {
+  const { page, errors } = await openWorkspace(test, session, 'qr-generator');
+  const qr = qrControls(page);
+  await expect(qr.image).toBeVisible();
+  expect(await decodeQr(page, await qr.image.getAttribute('src'))).toEqual({
+    data: defaultQr,
+    width: 512,
+    height: 512,
+  });
+  await qr.workspace.getByLabel('Image Size').selectOption('128');
+  await qr.workspace.getByLabel('Error Correction').selectOption('L');
+  const cases = [
+    [
+      'url',
+      { 'Website URL': 'https://example.test/path?x=1&y=2' },
+      'https://example.test/path?x=1&y=2',
+    ],
+    ['text', { 'Plain Text': '  Café 日本\n' }, '  Café 日本\n'],
+    [
+      'wifi',
+      { 'Network Name (SSID)': 'Lab;Guest', Password: 'demo:password' },
+      'WIFI:T:WPA;S:Lab\\;Guest;P:demo\\:password;H:false;;',
+    ],
+    [
+      'email',
+      {
+        'Email Address': 'hello@example.test',
+        Subject: 'Hello world',
+        Body: 'One & two',
+      },
+      'mailto:hello@example.test?subject=Hello%20world&body=One%20%26%20two',
+    ],
+    ['phone', { 'Phone Number': '+15550102030' }, 'tel:+15550102030'],
+    [
+      'sms',
+      { 'Phone Number': '+15550102030', Message: 'Hello there' },
+      'smsto:+15550102030:Hello there',
+    ],
+    [
+      'vcard',
+      {
+        'First Name': 'Ada',
+        'Last Name': 'Lovelace',
+        Organization: 'Example; Labs',
+      },
+      'BEGIN:VCARD\r\nVERSION:3.0\r\nN:Lovelace;Ada;;;\r\nFN:Ada Lovelace\r\nORG:Example\\; Labs\r\nEND:VCARD',
+    ],
+  ];
+  for (const [type, fields, expected] of cases) {
+    await test.test(type, async () => {
+      await qr.type.selectOption(type);
+      for (const [label, value] of Object.entries(fields)) {
+        await qr.workspace.getByLabel(label).fill(value);
+      }
+      await expect(qr.button('Download PNG')).toBeDisabled();
+      await generateQr(qr, 'Generated 128×128px QR (L error correction)');
+      expect(
+        (await decodeQr(page, await qr.image.getAttribute('src'))).data,
+      ).toBe(expected);
+    });
+  }
+  await test.test('open and hidden Wi-Fi', async () => {
+    await qr.type.selectOption('wifi');
+    await qr.workspace
+      .getByLabel('Security', { exact: true })
+      .selectOption('nopass');
+    await expect(qr.workspace.getByLabel('Password')).toBeDisabled();
+    await qr.workspace.getByLabel('Hidden network').check();
+    await generateQr(qr, 'Generated 128×128px QR (L error correction)');
+    expect(
+      (await decodeQr(page, await qr.image.getAttribute('src'))).data,
+    ).toBe('WIFI:T:nopass;S:Lab\\;Guest;P:;H:true;;');
+  });
+  expect(errors).toEqual([]);
+});
+
+test('qr-generator validates, regenerates, resets, clears, imports and reloads', async (test) => {
+  const { page, errors } = await openWorkspace(test, session, 'qr-generator');
+  const qr = qrControls(page);
+  await expect(qr.image).toBeVisible();
+  const url = qr.workspace.getByLabel('Website URL');
+  await url.fill('');
+  await generateQr(qr, 'Website URL is required.');
+  await url.fill('ftp://example.test');
+  await generateQr(qr, 'Website URL must start with https:// or http://.');
+  await url.fill('https://example.test/recovery');
+  await qr.workspace.getByLabel('Quiet Zone (modules) numeric value').fill('9');
+  await generateQr(qr, 'Quiet zone must be a whole number from 0 to 8.');
+  await qr.workspace.getByLabel('Quiet Zone (modules) slider').fill('0');
+  await expect(
+    qr.workspace.getByLabel('Quiet Zone (modules) numeric value'),
+  ).toHaveValue('0');
+  await qr.workspace.getByLabel('Foreground hex value').fill('#134');
+  await qr.workspace.getByLabel('Background hex value').fill('#fed');
+  await qr.workspace.getByLabel('Image Size').selectOption('1024');
+  await qr.workspace.getByLabel('Error Correction').selectOption('H');
+  await generateQr(qr, 'Generated 1024×1024px QR (H error correction)');
+  await expect(qr.workspace.getByText(/Small quiet zone/)).toBeVisible();
+  await expect(qr.svg).toContainText('#113344');
+  await qr.button('View SVG Source').click();
+  await expect(qr.svg).toBeVisible();
+  await qr.button('Reset Defaults').click();
+  await expect(qr.status).toHaveText(
+    'Generated 512×512px QR (M error correction)',
+  );
+  await expect(url).toHaveValue(defaultQr);
+  await expect(qr.image).toBeVisible();
+  await expect(
+    qr.workspace.getByLabel('Quiet Zone (modules) slider'),
+  ).toHaveValue('4');
+  await expect(
+    qr.workspace.getByLabel('Quiet Zone (modules) numeric value'),
+  ).toHaveValue('4');
+  await expect(qr.workspace.getByLabel('Foreground hex value')).toHaveValue(
+    '#000000',
+  );
+  await expect(qr.workspace.getByLabel('Background hex value')).toHaveValue(
+    '#ffffff',
+  );
+  await qr.type.selectOption('text');
+  await qr.workspace.getByLabel('Plain Text').fill('a'.repeat(900));
+  await qr.workspace.getByLabel('Image Size').selectOption('128');
+  await qr.workspace.getByLabel('Error Correction').selectOption('H');
+  await generateQr(qr, 'Choose a larger image size for this QR code.');
+  await expect(qr.button('Download PNG')).toBeDisabled();
+  await qr.button('Clear').click();
+  await expect(qr.status).toHaveText('Cleared.');
+  await expect(qr.image).toBeHidden();
+  await expect(qr.button('Download PNG')).toBeDisabled();
+  await qr.button('Example').click();
+  await expect(url).toHaveValue(defaultQr);
+  await qr.workspace.locator('input[type=file]').setInputFiles({
+    name: 'sample.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('Imported café'),
+  });
+  await expect(qr.type).toHaveValue('text');
+  await expect(qr.workspace.getByLabel('Plain Text')).toHaveValue(
+    'Imported café',
+  );
+  await qr.workspace.getByLabel('Image Size').selectOption('512');
+  await qr.workspace.getByLabel('Error Correction').selectOption('M');
+  await generateQr(qr, 'Generated 512×512px QR (M error correction)');
+  expect((await decodeQr(page, await qr.image.getAttribute('src'))).data).toBe(
+    'Imported café',
+  );
+  await page.getByRole('link', { name: /Tool directory/ }).click();
+  await expect(qr.workspace).toBeHidden();
+  await page.goto(session.origin + '/#qr-generator');
+  await expect(qr.image).toBeVisible();
+  await expect(qr.type).toHaveValue('url');
+  await expect(url).toHaveValue(defaultQr);
+  expect(errors).toEqual([]);
+});
+
+test('qr-generator downloads and copies the current image and source', async (test) => {
+  const { context, page, errors } = await openWorkspace(
+    test,
+    session,
+    'qr-generator',
+  );
+  const qr = qrControls(page);
+  await expect(qr.image).toBeVisible();
+  const png = await qr.image.getAttribute('src');
+  const svg = await qr.svg.textContent();
+  expect(
+    (await decodeQr(page, 'data:image/svg+xml,' + encodeURIComponent(svg)))
+      .data,
+  ).toBe(defaultQr);
+  for (const [label, extension, expected] of [
+    ['Download PNG', 'png', Buffer.from(png.split(',')[1], 'base64')],
+    ['Download SVG', 'svg', Buffer.from(svg)],
+  ]) {
+    await test.test(extension, async () => {
+      const pending = page.waitForEvent('download', { timeout: 4000 });
+      await qr.button(label).click();
+      const download = await pending;
+      expect(download.suggestedFilename()).toBe('devforge-qr.' + extension);
+      expect(await readFile(await download.path())).toEqual(expected);
+    });
+  }
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await qr.button('Copy SVG').click();
+    await expect(qr.status).toHaveText('SVG source copied to clipboard.');
+    expect(
+      (await page.evaluate(() => navigator.clipboard.readText())).replaceAll(
+        '\r\n',
+        '\n',
+      ),
+    ).toBe(svg.replaceAll('\r\n', '\n'));
+    await qr.button('Copy Image').click();
+    await expect(qr.status).toHaveText('QR image copied to clipboard.');
+    const clipboardImage = await page.evaluate(async () => {
+      const [item] = await navigator.clipboard.read();
+      const png = await item.getType('image/png');
+      return await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(png);
+      });
+    });
+    expect(await decodeQr(page, clipboardImage)).toEqual({
+      data: defaultQr,
+      width: 512,
+      height: 512,
+    });
+  }
+  expect(errors).toEqual([]);
+});
+
+test('qr-generator fits desktop, tablet and mobile in both themes', async (test) => {
+  const { page, errors } = await openWorkspace(test, session, 'qr-generator');
+  const qr = qrControls(page);
+  await expect(qr.image).toBeVisible();
+  await qr.type.selectOption('text');
+  await qr.workspace.getByLabel('Plain Text').fill('DevForge QR workspace');
+  await qr.workspace.getByLabel('Foreground hex value').fill('#173f32');
+  await qr.workspace.getByLabel('Image Size').selectOption('256');
+  await generateQr(qr, 'Generated 256×256px QR (M error correction)');
+  for (const theme of ['dark', 'light']) {
+    if (theme === 'light')
+      await page.getByRole('button', { name: 'Switch theme' }).click();
+    expect(
+      await page
+        .locator('html')
+        .evaluate((element) => element.classList.contains('light')),
+    ).toBe(theme === 'light');
+    for (const width of layouts) {
+      await expectWorkspaceToFit(page, width);
+      await expect(qr.image).toBeVisible();
+      const artifactDirectory = process.env.DEVFORGE_SCREENSHOTS;
+      if (
+        artifactDirectory &&
+        browserName === 'chromium' &&
+        [375, 1440].includes(width)
+      ) {
+        await mkdir(artifactDirectory, { recursive: true });
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.screenshot({
+          path: resolve(
+            artifactDirectory,
+            'qr-generator-' + theme + '-' + width + '.png',
+          ),
+          fullPage: true,
+        });
+      }
+    }
+  }
+  const hexInput = qr.workspace.getByLabel('Foreground hex value');
+  const contrast = await hexInput.evaluate((input) => {
+    const luminance = (color) => {
+      const rgb = color.match(/\d+/g).slice(0, 3).map(Number);
+      const [red, green, blue] = rgb.map((channel) => {
+        const value = channel / 255;
+        return value <= 0.04045
+          ? value / 12.92
+          : ((value + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    };
+    const { color, backgroundColor } = getComputedStyle(input);
+    const a = luminance(color);
+    const b = luminance(backgroundColor);
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  });
+  expect(contrast).toBeGreaterThanOrEqual(4.5);
+  await qr.generate.focus();
+  await expect(qr.generate).toBeFocused();
+  await expect(qr.workspace.getByRole('status')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('qr-generator and the homepage run the Forge Engine with reduced-motion support', async (test) => {
+  const { page, errors } = await openWorkspace(test, session, 'qr-generator');
+  for (const path of ['/tools/qr-generator/', '/']) {
+    await page.goto(session.origin + path);
+    await expect(page.locator('.machine .unit-code')).toHaveText(
+      'DEVFORGE / FORGE ENGINE',
+    );
+    const elements = [
+      ['.hammer-assembly', 'hammerStrike'],
+      ['.piston-shaft', 'pistonStroke'],
+      ['.rail-track', 'railConveyor'],
+    ];
+    for (const [selector, name] of elements) {
+      const part = page.locator('.machine ' + selector).first();
+      await expect(part).toHaveCSS('animation-name', name);
+      await expect(part).toHaveCSS('animation-iteration-count', 'infinite');
+      await expect(part).toHaveCSS('animation-play-state', 'running');
+    }
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(page.locator('.machine .hammer-assembly')).toHaveCSS(
+      'animation-name',
+      'none',
+    );
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+  }
+  expect(errors).toEqual([]);
+});
