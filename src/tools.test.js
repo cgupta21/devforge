@@ -224,6 +224,32 @@ test('Tool 13: JSON to XML (valid & invalid)', () => {
   assert.throws(() => run('json-to-xml', 'invalid'));
 });
 
+test('Data Conversion repair: JSON to XML sanitizes keys and wraps arrays', () => {
+  const unsafe = run(
+    'json-to-xml',
+    '{"__proto__":"polluted","foo><evil":"x","@_id":"7","@attr":"y","":"blank"}',
+    'Convert',
+    { indent: 'Compact' },
+  );
+  assert.equal(
+    unsafe,
+    '<?xml version="1.0" encoding="UTF-8"?>\n<root id="7"><__proto__>polluted</__proto__><foo__evil>x</foo__evil><_attr>y</_attr><item>blank</item></root>',
+  );
+  assert.doesNotMatch(unsafe, /<foo><evil>/);
+
+  const arrayRoot = run('json-to-xml', '[1,2]', 'Convert', {
+    indent: 'Compact',
+    declaration: false,
+  });
+  assert.equal(arrayRoot, '<root><item>1</item><item>2</item></root>');
+  assert.equal((arrayRoot.match(/<root/g) || []).length, 1);
+
+  assert.match(
+    run('json-to-xml', '{"items":[]}', 'Convert', { indent: 'Compact' }),
+    /<items\/>/,
+  );
+});
+
 test('Tool 14: XML to JSON (valid, attribute preservation, DTD rejection)', () => {
   const json = JSON.parse(
     run('xml-to-json', '<item id="5"><name>Hammer</name></item>'),

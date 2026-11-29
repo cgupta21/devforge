@@ -622,3 +622,205 @@ test('YAML to JSON parses safe documents and rejects duplicate keys and alias bo
   await expectLocalOnly(page, requests);
   expect(errors).toEqual([]);
 });
+
+test('JSON to XML emits one well-formed root with escaping and safe element names', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'json-to-xml',
+  );
+  const requests = watchRequests(page);
+
+  const basicInput = JSON.stringify({
+    item: [
+      { id: 1, title: 'Forge & Anvil', active: true },
+      { id: 2, title: 'Zoë 🚀', active: false },
+    ],
+  });
+  const finalExpected =
+    '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<catalog>\n' +
+    '  <item>\n' +
+    '    <id>1</id>\n' +
+    '    <title>Forge &amp; Anvil</title>\n' +
+    '    <active>true</active>\n' +
+    '  </item>\n' +
+    '  <item>\n' +
+    '    <id>2</id>\n' +
+    '    <title>Zoë 🚀</title>\n' +
+    '    <active>false</active>\n' +
+    '  </item>\n' +
+    '</catalog>\n';
+  expect(
+    await runTool(page, 'Convert to XML', basicInput, {
+      rootElement: 'catalog',
+      declaration: true,
+      indent: '2',
+    }),
+  ).toBe(finalExpected);
+
+  expect(
+    await runTool(page, 'Convert to XML', '{"a":1,"b":"x"}', {
+      rootElement: 'root',
+      declaration: false,
+      indent: 'Compact',
+    }),
+  ).toBe('<root><a>1</a><b>x</b></root>');
+  expect(
+    await runTool(page, 'Convert to XML', '{"a":{"b":["one","two"]}}', {
+      rootElement: 'root',
+      declaration: true,
+      indent: '4',
+    }),
+  ).toBe(
+    '<?xml version="1.0" encoding="UTF-8"?>\n' +
+      '<root>\n' +
+      '    <a>\n' +
+      '        <b>one</b>\n' +
+      '        <b>two</b>\n' +
+      '    </a>\n' +
+      '</root>\n',
+  );
+
+  const escapingInput = JSON.stringify({
+    text: '<tag> & "quoted" \'single\'',
+    note: 'line one\nline two',
+  });
+  expect(
+    await runTool(page, 'Convert to XML', escapingInput, {
+      rootElement: 'root',
+      declaration: true,
+      indent: '2',
+    }),
+  ).toBe(
+    '<?xml version="1.0" encoding="UTF-8"?>\n' +
+      '<root>\n' +
+      '  <text>&lt;tag&gt; &amp; &quot;quoted&quot; &apos;single&apos;</text>\n' +
+      '  <note>line one\nline two</note>\n' +
+      '</root>\n',
+  );
+
+  expect(
+    await runTool(
+      page,
+      'Convert to XML',
+      '{"emptyObject":{},"emptyArray":[],"nothing":null,"zero":0,"numberString":"9007199254740995"}',
+      { rootElement: 'root', declaration: true, indent: '2' },
+    ),
+  ).toBe(
+    '<?xml version="1.0" encoding="UTF-8"?>\n' +
+      '<root>\n' +
+      '  <emptyObject></emptyObject>\n' +
+      '  <emptyArray/>\n' +
+      '  <nothing/>\n' +
+      '  <zero>0</zero>\n' +
+      '  <numberString>9007199254740995</numberString>\n' +
+      '</root>\n',
+  );
+
+  const unsafeInput =
+    '{"__proto__":"polluted","foo><evil":"x","@_id":"7","@attr":"y","":"blank"}';
+  const unsafeExpected =
+    '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<root id="7"><__proto__>polluted</__proto__><foo__evil>x</foo__evil><_attr>y</_attr><item>blank</item></root>';
+  expect(
+    await runTool(page, 'Convert to XML', unsafeInput, {
+      rootElement: 'root',
+      declaration: true,
+      indent: 'Compact',
+    }),
+  ).toBe(unsafeExpected);
+  expect(
+    await page.evaluate(() =>
+      Object.prototype.hasOwnProperty.call(Object.prototype, 'polluted'),
+    ),
+  ).toBe(false);
+
+  expect(
+    await runTool(page, 'Convert to XML', '[1,"Zoë",null]', {
+      rootElement: 'root',
+      declaration: true,
+      indent: '2',
+    }),
+  ).toBe(
+    '<?xml version="1.0" encoding="UTF-8"?>\n' +
+      '<root>\n' +
+      '  <item/>\n' +
+      '  <item>1</item>\n' +
+      '  <item>Zoë</item>\n' +
+      '</root>\n',
+  );
+  expect(
+    await runTool(page, 'Convert to XML', '{"root":[1,2]}', {
+      rootElement: 'root',
+      declaration: true,
+      indent: '2',
+    }),
+  ).toBe(
+    '<?xml version="1.0" encoding="UTF-8"?>\n' +
+      '<root>\n' +
+      '  <item>1</item>\n' +
+      '  <item>2</item>\n' +
+      '</root>\n',
+  );
+  expect(
+    await runTool(page, 'Convert to XML', '"plain"', {
+      rootElement: 'foo><evil',
+      declaration: false,
+      indent: 'Compact',
+    }),
+  ).toBe('<foo__evil>plain</foo__evil>');
+  expect(
+    await runTool(page, 'Convert to XML', '{"a":1}', {
+      rootElement: '',
+      declaration: false,
+      indent: 'Compact',
+    }),
+  ).toBe('<root><a>1</a></root>');
+
+  // JSON.parse applies last-key-wins for duplicate names before serialization.
+  expect(
+    await runTool(page, 'Convert to XML', '{"name":"first","name":"last"}', {
+      rootElement: 'root',
+      declaration: false,
+      indent: 'Compact',
+    }),
+  ).toBe('<root><name>last</name></root>');
+  await expectFailure(page, 'Convert to XML', '{ bad', {
+    rootElement: 'root',
+    declaration: true,
+    indent: '2',
+  });
+  await expectFailure(page, 'Convert to XML', '', {
+    rootElement: 'root',
+    declaration: true,
+    indent: '2',
+  });
+  await setOptions(page, {
+    rootElement: 'root',
+    declaration: true,
+    indent: '2',
+  });
+
+  expect(
+    await runTool(page, 'Convert to XML', basicInput, {
+      rootElement: 'catalog',
+      declaration: true,
+      indent: '2',
+    }),
+  ).toBe(finalExpected);
+  await expect(page.locator('#interactive-container')).toBeHidden();
+  await expectClipboard(context, page, finalExpected);
+  await expectDownload(page, 'json-to-xml-export.xml', finalExpected);
+  await verifyCommonWorkspace(page, 'json-to-xml', {
+    action: 'Convert to XML',
+    input: basicInput,
+    options: { rootElement: 'catalog', declaration: true, indent: '2' },
+    defaults: { rootElement: 'root', declaration: true, indent: '2' },
+    alternateOptions: { indent: '4' },
+    expected: finalExpected,
+    filename: 'json-to-xml-export.xml',
+  });
+  await expectLocalOnly(page, requests);
+  expect(errors).toEqual([]);
+});

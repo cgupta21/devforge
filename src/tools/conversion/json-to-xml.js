@@ -14,6 +14,42 @@ export function sanitizeXmlTagName(name) {
   return clean || 'item';
 }
 
+const isValidXmlAttributeName = (name) =>
+  /^[a-zA-Z_:][a-zA-Z0-9_.:-]*$/.test(name);
+
+// The root is sanitized by sanitizeXmlTagName; nested keys also need the same
+// treatment or an input such as {"foo><bar":"x"} emits malformed XML.
+function normalizeXmlTree(value) {
+  // fast-xml-parser omits empty arrays; use a self-closing element so the
+  // key remains present in the output.
+  if (Array.isArray(value)) {
+    return value.length ? value.map(normalizeXmlTree) : null;
+  }
+  if (value === null || typeof value !== 'object') return value;
+
+  const result = {};
+  for (const [key, child] of Object.entries(value)) {
+    let safeKey;
+    if (key === '#text') {
+      safeKey = key;
+    } else if (key.startsWith('@_')) {
+      const attributeName = key.slice(2);
+      safeKey = isValidXmlAttributeName(attributeName)
+        ? key
+        : `@_${sanitizeXmlTagName(attributeName)}`;
+    } else {
+      safeKey = sanitizeXmlTagName(key);
+    }
+    Object.defineProperty(result, safeKey, {
+      value: normalizeXmlTree(child),
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+  }
+  return result;
+}
+
 export const jsonToXmlTool = {
   id: 'json-to-xml',
   name: 'JSON to XML',
@@ -57,19 +93,28 @@ export const jsonToXmlTool = {
       throw new Error('Input is empty. Enter JSON to convert.');
     }
 
-    const parsed = JSON.parse(input);
+    const rawParsed = JSON.parse(input);
+    const isRootArray = Array.isArray(rawParsed);
+    const parsed = normalizeXmlTree(rawParsed);
     const rootTag = sanitizeXmlTagName(options.rootElement || 'root');
 
-    // Wrap in rootTag unless the parsed object already has rootTag as its single root key
+    // A document must have one root element. Arrays, including an array stored
+    // under the root key, are wrapped in repeated child elements.
     let xmlObj;
-    if (
-      typeof parsed === 'object' &&
-      parsed !== null &&
-      !Array.isArray(parsed) &&
-      Object.keys(parsed).length === 1 &&
-      Object.keys(parsed)[0] === rootTag
-    ) {
+    const rootKeys =
+      parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? Object.keys(parsed)
+        : [];
+    const singleRootKey =
+      rootKeys.length === 1 && rootKeys[0] === rootTag ? rootTag : null;
+    const singleRootArray =
+      singleRootKey !== null && Array.isArray(rawParsed[rootTag]);
+    if (isRootArray) {
+      xmlObj = { [rootTag]: { item: parsed } };
+    } else if (singleRootKey && !singleRootArray) {
       xmlObj = parsed;
+    } else if (singleRootKey) {
+      xmlObj = { [rootTag]: { item: parsed[rootTag] } };
     } else {
       xmlObj = { [rootTag]: parsed };
     }
