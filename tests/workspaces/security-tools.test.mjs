@@ -80,3 +80,57 @@ test('hash generates the FIPS 180-4 SHA-256 vector for abc', async (t) => {
   await verifyWorkspaceLayouts(page, 'hash', browserName);
   expect(errors).toEqual([]);
 });
+
+test('multi-hash computes independently verified SHA-1/256/384/512 in every format', async (t) => {
+  const { page, errors } = await openWorkspace(t, session, 'multi-hash');
+  const input = page.locator('#mh-message');
+  const format = page.locator('#mh-format');
+  const output = page.locator('#mh-output');
+  const message = 'abc';
+  const expectedHex = (algorithm, encoding = 'hex') =>
+    createHash(algorithm.toLowerCase().replace('-', ''))
+      .update(message, 'utf8')
+      .digest(encoding);
+
+  await input.fill(message);
+  await page.locator('#mh-run').click();
+  await expect(output).toHaveValue(/"format": "Hex \(lowercase\)"/);
+  let result = JSON.parse(await output.inputValue());
+  expect(result.secure.sha256.digest).toBe(expectedHex('SHA-256'));
+  expect(result.secure.sha384.digest).toBe(expectedHex('SHA-384'));
+  expect(result.secure.sha512.digest).toBe(expectedHex('SHA-512'));
+  expect(result.legacy.sha1.digest).toBe(expectedHex('SHA-1'));
+  expect(result.legacy.sha1.warning).toMatch(/Legacy and insecure/i);
+
+  await format.selectOption('Hex (UPPERCASE)');
+  await page.locator('#mh-run').click();
+  await expect(output).toHaveValue(/"format": "Hex \(UPPERCASE\)"/);
+  result = JSON.parse(await output.inputValue());
+  expect(result.hashes['SHA-256']).toBe(expectedHex('SHA-256').toUpperCase());
+  expect(result.hashes['SHA-1 (Legacy / Insecure for collisions)']).toBe(
+    expectedHex('SHA-1').toUpperCase(),
+  );
+
+  await format.selectOption('Base64');
+  await page.locator('#mh-run').click();
+  await expect(output).toHaveValue(/"format": "Base64"/);
+  result = JSON.parse(await output.inputValue());
+  for (const algorithm of ['SHA-256', 'SHA-384', 'SHA-512']) {
+    expect(result.hashes[algorithm]).toBe(expectedHex(algorithm, 'base64'));
+  }
+  expect(result.legacy.sha1.digest).toBe(expectedHex('SHA-1', 'base64'));
+
+  await input.fill('   ');
+  await page.locator('#mh-run').click();
+  await expect(page.locator('#mh-status')).toContainText(
+    'Error: Input is empty. Enter text to hash.',
+  );
+  expect(await output.inputValue()).toBe('');
+
+  await page.locator('#mh-reset').click();
+  expect(await format.inputValue()).toBe('Hex (lowercase)');
+  expect(await output.inputValue()).toBe('');
+
+  await verifyWorkspaceLayouts(page, 'multi-hash', browserName);
+  expect(errors).toEqual([]);
+});
