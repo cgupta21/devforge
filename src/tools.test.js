@@ -1995,3 +1995,12 @@ test('Networking repair: header masking preserves Set-Cookie attributes', () => 
   );
   assert.equal(parsed.headers[1].value, 'a=••••••••; b=••••••••');
 });
+
+test('Networking repair: User Agent Parser classifies iPad correctly', () => {
+  const ua =
+    'Mozilla/5.0 (iPad; CPU OS 17_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.3 Mobile/15E148 Safari/604.1';
+  const parsed = JSON.parse(run('user-agent-parser', ua, 'Parse User-Agent'));
+  assert.equal(parsed.operatingSystem, 'iOS');
+  assert.equal(parsed.device.category, 'Tablet');
+  assert.equal(parsed.device.isMobile, true);
+});

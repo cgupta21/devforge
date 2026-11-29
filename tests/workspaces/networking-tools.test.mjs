@@ -43,7 +43,11 @@ async function runTool(page, action, input, options = {}) {
   await expect(page.locator('#status')).toContainText('Completed', {
     timeout: 15000,
   });
-  return page.locator('#output').inputValue();
+  const output = await page.locator('#output').inputValue();
+  expect(output, 'output must not contain placeholder values').not.toMatch(
+    /\bundefined\b|\bNaN\b|\[object Object\]/,
+  );
+  return output;
 }
 
 async function expectFailure(page, action, input, options = {}) {
@@ -586,6 +590,167 @@ test('HTTP Header Inspector preserves duplicates and masks sensitive values', as
     alternateOptions: { maskSecrets: false },
     expected: expectedJson,
     filename: 'http-header-inspector-export.json',
+  });
+  await expectLocalOnly(page, requests);
+  expect(errors).toEqual([]);
+});
+
+test('User Agent Parser classifies fixed browser and device fixtures', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'user-agent-parser',
+  );
+  const requests = watchRequests(page);
+
+  const disclaimer =
+    'User-Agent strings can be modified, reduced (User-Agent Reduction), or spoofed by clients and extensions. Identification represents standard heuristic matching.';
+  const result = (
+    raw,
+    name,
+    version,
+    engine,
+    operatingSystem,
+    category,
+    isMobile,
+  ) => ({
+    raw,
+    browser: { name, version },
+    engine,
+    operatingSystem,
+    device: { category, isMobile },
+    disclaimer,
+  });
+  const asJson = (value) => JSON.stringify(value, null, 2);
+
+  const edge =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36 Edg/133.0.0.0';
+  expect(await runTool(page, 'Parse User-Agent', edge)).toBe(
+    asJson(
+      result(
+        edge,
+        'Microsoft Edge',
+        '133.0.0.0',
+        'Blink / WebKit',
+        'Windows 10 / 11',
+        'Desktop',
+        false,
+      ),
+    ),
+  );
+
+  const chromeAndroid =
+    'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
+  expect(await runTool(page, 'Parse User-Agent', chromeAndroid)).toBe(
+    asJson(
+      result(
+        chromeAndroid,
+        'Google Chrome',
+        '120.0.0.0',
+        'Blink / WebKit',
+        'Android',
+        'Mobile Phone',
+        true,
+      ),
+    ),
+  );
+
+  const firefox =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:122.0) Gecko/20100101 Firefox/122.0';
+  expect(await runTool(page, 'Parse User-Agent', firefox)).toBe(
+    asJson(
+      result(
+        firefox,
+        'Mozilla Firefox',
+        '122.0',
+        'Gecko',
+        'Windows 10 / 11',
+        'Desktop',
+        false,
+      ),
+    ),
+  );
+
+  const iphone =
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.3 Mobile/15E148 Safari/604.1';
+  expect(await runTool(page, 'Parse User-Agent', iphone)).toBe(
+    asJson(
+      result(
+        iphone,
+        'Apple Safari',
+        '17.3',
+        'Blink / WebKit',
+        'iOS',
+        'Mobile Phone',
+        true,
+      ),
+    ),
+  );
+
+  const mac =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.3 Safari/605.1.15';
+  expect(await runTool(page, 'Parse User-Agent', mac)).toBe(
+    asJson(
+      result(
+        mac,
+        'Apple Safari',
+        '17.3',
+        'Blink / WebKit',
+        'macOS',
+        'Desktop',
+        false,
+      ),
+    ),
+  );
+
+  const unknown = 'curl/8.5.0';
+  expect(await runTool(page, 'Parse User-Agent', unknown)).toBe(
+    asJson(
+      result(
+        unknown,
+        'Unknown',
+        'Unknown',
+        'Unknown',
+        'Unknown OS',
+        'Desktop',
+        false,
+      ),
+    ),
+  );
+
+  const fallback = await runTool(page, 'Parse User-Agent', '');
+  expect(JSON.parse(fallback).raw).toBe(
+    await page.evaluate(() => navigator.userAgent),
+  );
+
+  const finalUa =
+    'Mozilla/5.0 (iPad; CPU OS 17_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.3 Mobile/15E148 Safari/604.1';
+  const finalExpected = asJson(
+    result(
+      finalUa,
+      'Apple Safari',
+      '17.3',
+      'Blink / WebKit',
+      'iOS',
+      'Tablet',
+      true,
+    ),
+  );
+  expect(await runTool(page, 'Parse User-Agent', finalUa)).toBe(finalExpected);
+  await expect(page.locator('.net-summary-item')).toHaveCount(6);
+  await expect(
+    page.locator('.net-summary-item[aria-label="device"] .net-summary-value'),
+  ).toContainText('"category": "Tablet"');
+
+  await expectClipboard(context, page, finalExpected);
+  await expectDownload(page, 'user-agent-parser-export.json', finalExpected);
+  await verifyCommonWorkspace(page, 'user-agent-parser', {
+    action: 'Parse User-Agent',
+    input: finalUa,
+    defaults: {},
+    alternateOptions: {},
+    expected: finalExpected,
+    filename: 'user-agent-parser-export.json',
   });
   await expectLocalOnly(page, requests);
   expect(errors).toEqual([]);
