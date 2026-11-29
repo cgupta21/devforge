@@ -207,3 +207,80 @@ test('json validator reports root type, byte counts and precise syntax errors', 
   await verifyWorkspaceLayouts(page, 'json-validator', browserName);
   expect(errors).toEqual([]);
 });
+
+test('json minifier removes only structural whitespace and preserves string content', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'json-minifier',
+  );
+  const input = page.locator('#input');
+  const output = page.locator('#output');
+  const status = page.locator('#status');
+  const outCount = page.locator('#out-count');
+  const run = page.locator('button.run[data-action="Minify JSON"]');
+
+  const source = {
+    app: '安全 "DevForge" \\ path\nline',
+    nested: { list: [3, 1, 2], flag: false, nil: null },
+  };
+  const pretty = JSON.stringify(source, null, 4);
+  const expected = JSON.stringify(JSON.parse(pretty));
+  await input.fill(pretty);
+  await run.click();
+  await expect(output).toHaveValue(expected);
+  await expect(status).toContainText('Completed');
+  expect(await outCount.textContent()).toBe(
+    `${expected.length} chars · ${formatBytes(expected)}`,
+  );
+
+  await run.click();
+  await expect(output).toHaveValue(expected);
+
+  await page.locator('#copy').click();
+  await expectClipboard(context, page, expected);
+
+  const pending = page.waitForEvent('download');
+  await page.locator('#download').click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toBe('json-minifier-export.json');
+  expect(await readFile(await download.path(), 'utf8')).toBe(expected);
+
+  const withComments = '{\n  // comment\n  "a": 1\n}';
+  await input.fill(withComments);
+  await run.click();
+  await expect(status).toContainText('Error:');
+  expect(await output.inputValue()).toBe('');
+
+  await input.fill('{"a":1,}{"b":2}');
+  await run.click();
+  await expect(status).toContainText('Error:');
+  expect(await output.inputValue()).toBe('');
+
+  await input.fill('  ');
+  await run.click();
+  await expect(status).toContainText(
+    'Error: Input is empty. Enter JSON to minify.',
+  );
+
+  await input.fill(pretty);
+  await run.click();
+  await expect(output).toHaveValue(expected);
+
+  await page.locator('#clear').click();
+  expect(await input.inputValue()).toBe('');
+  expect(await output.inputValue()).toBe('');
+  await page.locator('#reset').click();
+  expect(await output.inputValue()).toBe('');
+
+  await verifyWorkspaceLayouts(page, 'json-minifier', browserName);
+  expect(errors).toEqual([]);
+});
+
+function formatBytes(text) {
+  const bytes = new TextEncoder().encode(text).length;
+  if (bytes === 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  const index = Math.floor(Math.log(bytes) / Math.log(1024));
+  return `${(bytes / Math.pow(1024, index)).toFixed(index === 0 ? 0 : 2)} ${units[index]}`;
+}
