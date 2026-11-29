@@ -1,9 +1,12 @@
-import { chromium } from 'file:///C:/CG_PROJECT/DevForge/node_modules/playwright/index.mjs';
-import path from 'path';
+import { mkdir } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { test } from 'node:test';
+import {
+  expectWorkspaceToFit,
+  startWorkspaceBrowser,
+} from './tests/workspaces/browser.mjs';
 
-const ARTIFACT_DIR =
-  'C:\\Users\\gupta\\.gemini\\antigravity\\brain\\989fe0b3-ecf2-4fb7-9ecc-d84c1ce11c69\\scratch';
-const URL = 'http://localhost:4173/#flexbox-playground';
+const ARTIFACT_DIR = process.env.DEVFORGE_SCREENSHOTS;
 
 const matchAlign = (computed, expected) => {
   if (computed === expected) return true;
@@ -20,12 +23,15 @@ async function setNum(page, id, val) {
   await el.dispatchEvent('input');
 }
 
-async function run() {
-  console.log('[Flexbox Test] Launching Chromium...');
-  const browser = await chromium.launch({ headless: true });
+async function run(test) {
+  const browserName = process.env.DEVFORGE_TEST_BROWSER || 'chromium';
+  const { browser, origin } = await startWorkspaceBrowser(test, browserName);
+  const URL = origin + '/tools/flexbox-playground/';
   const context = await browser.newContext({
-    viewport: { width: 1280, height: 900 },
-    permissions: ['clipboard-read', 'clipboard-write'],
+    viewport: { width: 1440, height: 900 },
+    ...(browserName === 'chromium'
+      ? { permissions: ['clipboard-read', 'clipboard-write'] }
+      : {}),
   });
   const page = await context.newPage();
 
@@ -50,7 +56,7 @@ async function run() {
     '[Flexbox Test] 1. Checking redundancy of generic editors and toolbar...',
   );
   const editorsVisible = await page
-    .locator('#editorsArea')
+    .locator('#editors-area')
     .isVisible()
     .catch(() => false);
   const toolbarVisible = await page
@@ -131,11 +137,7 @@ async function run() {
     );
   }
 
-  // Capture screenshot: horizontal layout
   await page.locator('#select-flex-dir').selectOption('row');
-  await page.screenshot({
-    path: path.join(ARTIFACT_DIR, 'flex-a-horizontal.png'),
-  });
 
   // 4. Vertical column layout
   console.log('[Flexbox Test] 4. Testing column layout...');
@@ -150,9 +152,6 @@ async function run() {
   if (posCol[0].y >= posCol[1].y || posCol[1].y >= posCol[2].y) {
     throw new Error('Column layout items not arranged top-to-bottom!');
   }
-  await page.screenshot({
-    path: path.join(ARTIFACT_DIR, 'flex-c-vertical.png'),
-  });
 
   // 5. Justify content testing
   console.log('[Flexbox Test] 5. Testing justify-content options...');
@@ -182,12 +181,8 @@ async function run() {
     }
   }
 
-  // Capture screenshot: centered layout
   await page.locator('#select-flex-jc').selectOption('center');
   await page.locator('#select-flex-ai').selectOption('center');
-  await page.screenshot({
-    path: path.join(ARTIFACT_DIR, 'flex-d-centered.png'),
-  });
 
   // 6. Align items testing
   console.log('[Flexbox Test] 6. Testing align-items options...');
@@ -258,9 +253,6 @@ async function run() {
   await page.locator('#flex-add-item').click();
   const wrappedCount = await page.locator('.flex-preview-item').count();
   console.log('  Items after adding 3:', wrappedCount);
-  await page.screenshot({
-    path: path.join(ARTIFACT_DIR, 'flex-f-wrapped.png'),
-  });
 
   // 8. Row and column gaps & container height
   console.log('[Flexbox Test] 8. Testing row/column gaps & height...');
@@ -340,9 +332,6 @@ async function run() {
   ) {
     throw new Error(`Item 1 overrides missing from CSS output:\n${outCssItem}`);
   }
-  await page.screenshot({
-    path: path.join(ARTIFACT_DIR, 'flex-hi-item-settings.png'),
-  });
 
   // 10. Add and remove items
   console.log('[Flexbox Test] 10. Testing item addition and removal...');
@@ -401,30 +390,32 @@ async function run() {
   // 12. Copy CSS & Copy HTML testing
   console.log('[Flexbox Test] 12. Testing clipboard operations...');
   const norm = (s) => s?.replace(/\r\n/g, '\n').trim();
-  const copyCssBtn = page.locator('button:has-text("Copy CSS")');
-  await copyCssBtn.click();
-  const copiedCss = await page
-    .evaluate(() => navigator.clipboard.readText())
-    .catch(() => null);
-  console.log(
-    '  Copied CSS matches output (normalized):',
-    norm(copiedCss) === norm(cssFull),
-  );
-  if (copiedCss && norm(copiedCss) !== norm(cssFull)) {
-    throw new Error('Clipboard content does not match displayed CSS!');
-  }
+  if (browserName === 'chromium') {
+    const copyCssBtn = page.locator('button:has-text("Copy CSS")');
+    await copyCssBtn.click();
+    const copiedCss = await page
+      .evaluate(() => navigator.clipboard.readText())
+      .catch(() => null);
+    console.log(
+      '  Copied CSS matches output (normalized):',
+      norm(copiedCss) === norm(cssFull),
+    );
+    if (norm(copiedCss) !== norm(cssFull)) {
+      throw new Error('Clipboard content does not match displayed CSS!');
+    }
 
-  const copyHtmlBtn = page.locator('button:has-text("Copy HTML")');
-  await copyHtmlBtn.click();
-  const copiedHtml = await page
-    .evaluate(() => navigator.clipboard.readText())
-    .catch(() => null);
-  console.log(
-    '  Copied HTML contains <div class="flex-container">:',
-    copiedHtml ? copiedHtml.includes('<div class="flex-container">') : false,
-  );
-  if (copiedHtml && !copiedHtml.includes('<div class="flex-container">')) {
-    throw new Error('Clipboard HTML does not contain flex container markup!');
+    const copyHtmlBtn = page.locator('button:has-text("Copy HTML")');
+    await copyHtmlBtn.click();
+    const copiedHtml = await page
+      .evaluate(() => navigator.clipboard.readText())
+      .catch(() => null);
+    console.log(
+      '  Copied HTML contains <div class="flex-container">:',
+      copiedHtml ? copiedHtml.includes('<div class="flex-container">') : false,
+    );
+    if (!copiedHtml?.includes('<div class="flex-container">')) {
+      throw new Error('Clipboard HTML does not contain flex container markup!');
+    }
   }
 
   // 13. Reset Defaults testing
@@ -440,33 +431,33 @@ async function run() {
     throw new Error(`Reset failed: count=${resetCount}, dir=${resetDir}`);
   }
 
-  // 14. Theme switching test (Dark / Light)
-  console.log('[Flexbox Test] 14. Testing theme switching...');
-  const themeToggle = page
-    .locator('#theme-toggle, [data-action="toggle-theme"], .theme-toggle')
-    .first();
-  if (await themeToggle.isVisible()) {
-    await themeToggle.click();
-    await page.waitForTimeout(300);
-    await page.screenshot({
-      path: path.join(ARTIFACT_DIR, 'flex-light-theme.png'),
-    });
-    // Switch back
-    await themeToggle.click();
-    await page.waitForTimeout(300);
-  }
-
-  // 15. Mobile layout verification
-  console.log('[Flexbox Test] 15. Testing mobile viewport (390x844)...');
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(300);
-  const mobileOverflow = await page.evaluate(
-    () => document.documentElement.scrollWidth > window.innerWidth,
-  );
-  console.log('  Mobile horizontal overflow:', mobileOverflow);
-  await page.screenshot({ path: path.join(ARTIFACT_DIR, 'flex-mobile.png') });
-  if (mobileOverflow) {
-    throw new Error('Detected horizontal page overflow on mobile viewport!');
+  // Verify a non-default configuration at both target widths.
+  await page.locator('#select-flex-jc').selectOption('center');
+  await page.locator('#select-flex-ai').selectOption('center');
+  const widths = process.env.DEVFORGE_EXPANDED
+    ? [320, 375, 390, 768, 1024, 1440, 1686]
+    : [375, 1440];
+  for (const theme of ['dark', 'light']) {
+    if (theme === 'light')
+      await page.getByRole('button', { name: 'Switch theme' }).click();
+    for (const width of widths) {
+      await expectWorkspaceToFit(page, width);
+      if (
+        ARTIFACT_DIR &&
+        browserName === 'chromium' &&
+        width === (theme === 'light' ? 375 : 1440)
+      ) {
+        await mkdir(ARTIFACT_DIR, { recursive: true });
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.screenshot({
+          path: resolve(
+            ARTIFACT_DIR,
+            'flexbox-playground-' + theme + '-' + width + '.png',
+          ),
+          fullPage: true,
+        });
+      }
+    }
   }
 
   // Final check: zero errors
@@ -477,17 +468,9 @@ async function run() {
     );
   }
 
-  await browser.close();
   console.log(
     '[Flexbox Test] ALL 15 VERIFICATION SECTIONS PASSED WITH EXIT CODE 0!',
   );
 }
 
-run()
-  .then(() => {
-    process.exit(0);
-  })
-  .catch((e) => {
-    console.error('[Flexbox Test] FAILED:', e);
-    process.exit(1);
-  });
+test('flexbox-playground verifies layout, item controls and exported CSS', run);
