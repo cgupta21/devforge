@@ -508,3 +508,65 @@ test('binary maps labels to byte conversions and honors separators', async (t) =
   });
   expect(errors).toEqual([]);
 });
+
+test('ascii enforces the 7-bit range and preserves control codes', async (t) => {
+  const { page, context, errors } = await openWorkspace(t, session, 'ascii');
+  const codes = (text) =>
+    Array.from(text, (char) => char.charCodeAt(0)).join(' ');
+
+  expect(codes('DevForge 2026')).toBe(
+    '68 101 118 70 111 114 103 101 32 50 48 50 54',
+  );
+  expect(
+    await runTool(page, 'Encode', 'DevForge 2026', { separator: 'Space' }),
+  ).toBe(codes('DevForge 2026'));
+  expect(await runTool(page, 'Encode', 'Dev', { separator: 'Comma' })).toBe(
+    '68, 101, 118',
+  );
+  expect(await runTool(page, 'Encode', 'Dev', { separator: 'Newline' })).toBe(
+    '68\n101\n118',
+  );
+  expect(
+    await runTool(page, 'Encode', 'a b\tc\nd', { separator: 'Space' }),
+  ).toBe('97 32 98 9 99 10 100');
+  expect(await runTool(page, 'Encode', '\u0000A', { separator: 'Space' })).toBe(
+    '0 65',
+  );
+
+  expect(await runTool(page, 'Decode', '72 101 108 108 111')).toBe('Hello');
+  expect(await runTool(page, 'Decode', '72,101,108')).toBe('Hel');
+  expect(await runTool(page, 'Decode', '72;101;108')).toBe('Hel');
+  expect(await runTool(page, 'Decode', '0 65')).toBe('\u0000A');
+
+  await expectFailure(page, 'Encode', 'café', { separator: 'Space' });
+  await expectFailure(page, 'Encode', '   ', { separator: 'Space' });
+  await expectFailure(page, 'Decode', '128');
+  await expectFailure(page, 'Decode', '-1');
+  await expectFailure(page, 'Decode', '12.5');
+
+  const finalInput = 'Hello, DevForge!';
+  const finalExpected = codes(finalInput);
+  expect(finalExpected).toBe(
+    '72 101 108 108 111 44 32 68 101 118 70 111 114 103 101 33',
+  );
+  expect(
+    await runTool(page, 'Encode', finalInput, { separator: 'Space' }),
+  ).toBe(finalExpected);
+  expect(await runTool(page, 'Decode', finalExpected)).toBe(finalInput);
+  expect(
+    await runTool(page, 'Encode', finalInput, { separator: 'Space' }),
+  ).toBe(finalExpected);
+
+  await expectClipboard(context, page, finalExpected);
+  await expectDownload(page, 'ascii-export.txt', finalExpected);
+  await verifyCommonWorkspace(page, 'ascii', {
+    action: 'Encode',
+    input: finalInput,
+    options: { separator: 'Space' },
+    defaults: { separator: 'Space' },
+    alternateOptions: { separator: 'Comma' },
+    expected: finalExpected,
+    filename: 'ascii-export.txt',
+  });
+  expect(errors).toEqual([]);
+});
