@@ -577,3 +577,173 @@ test('password fits both themes with masked successful output', async (test) => 
   await expect(generate).toBeFocused();
   expect(errors).toEqual([]);
 });
+
+test('token decodes each displayed encoding to the requested bytes', async (test) => {
+  const { page, errors } = await openWorkspace(test, session, 'token');
+  const workspace = page.locator('#interactive-container');
+  const button = (name) => workspace.getByRole('button', { name, exact: true });
+  const encoding = workspace.getByLabel('Encoding');
+  const size = workspace.getByLabel('Random Bytes per Token');
+  const count = workspace.getByRole('spinbutton', { name: /Quantity/ });
+  const values = workspace.locator('.gen-item-code');
+  const validate = async (format, byteCount, quantity) => {
+    await expect(values).toHaveCount(quantity);
+    const valid = await values.evaluateAll(
+      (nodes, { format, byteCount }) =>
+        nodes.every(({ textContent: token }) => {
+          if (format === 'Hexadecimal') {
+            return /^[0-9a-f]+$/.test(token) && token.length === 2 * byteCount;
+          }
+          if (format === 'Base64URL') {
+            return (
+              /^[A-Za-z0-9_-]+$/.test(token) &&
+              token.length === Math.ceil((byteCount * 4) / 3) &&
+              atob(token.replaceAll('-', '+').replaceAll('_', '/')).length ===
+                byteCount
+            );
+          }
+          return (
+            /^[A-Za-z0-9+/]+=*$/.test(token) &&
+            token.length === 4 * Math.ceil(byteCount / 3) &&
+            atob(token).length === byteCount
+          );
+        }),
+      { format, byteCount },
+    );
+    expect(valid).toBe(true);
+  };
+
+  await expect(size).toHaveValue('32');
+  await expect(encoding).toHaveValue('Base64URL');
+  await button('Generate Tokens').click();
+  await validate('Base64URL', 32, 5);
+  for (const [format, length] of [
+    ['Base64', 16],
+    ['Hexadecimal', 24],
+    ['Base64URL', 64],
+  ]) {
+    await encoding.selectOption(format);
+    await size.selectOption(String(length));
+    await count.fill('2');
+    await expect(button('Copy All')).toBeDisabled();
+    await button('Regenerate').click();
+    await validate(format, length, 2);
+  }
+  await size.selectOption('custom');
+  const bytes = workspace.getByRole('spinbutton', {
+    name: /Custom byte length/,
+  });
+  const status = workspace.getByRole('status');
+  await count.fill('100');
+  await bytes.fill('4');
+  await button('Generate Tokens').click();
+  await validate('Base64URL', 4, 100);
+  await count.fill('1');
+  await bytes.fill('1024');
+  await button('Generate Tokens').click();
+  await validate('Base64URL', 1024, 1);
+  for (const invalid of ['', '3', '4.5', '1025']) {
+    await bytes.fill(invalid);
+    await button('Generate Tokens').click();
+    await expect(status).toHaveText(
+      'Byte length must be between 4 and 1024 bytes.',
+    );
+    await expect(button('Copy All')).toBeDisabled();
+  }
+  await bytes.fill('12');
+  await count.fill('101');
+  await button('Generate Tokens').click();
+  await expect(status).toHaveText('Quantity must be between 1 and 100.');
+  await button('Reset Defaults').click();
+  await expect(bytes).toBeHidden();
+  await expect(size).toHaveValue('32');
+  await expect(encoding).toHaveValue('Base64URL');
+  await expect(count).toHaveValue('5');
+  await expect(status).toHaveText('Ready');
+  await button('Generate Tokens').click();
+  await validate('Base64URL', 32, 5);
+  await button('Clear').click();
+  await expect(values).toHaveCount(0);
+  await expect(button('Copy All')).toBeDisabled();
+  await page.getByRole('link', { name: /Tool directory/ }).click();
+  await expect(workspace).toBeHidden();
+  await page.goto(session.origin + '/#token');
+  await expect(size).toHaveValue('32');
+  await expect(values).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('token masks output, copies current tokens and fits both themes', async (test) => {
+  const { page, context, errors } = await openWorkspace(test, session, 'token');
+  const workspace = page.locator('#interactive-container');
+  const button = (name) => workspace.getByRole('button', { name, exact: true });
+  const status = workspace.getByRole('status');
+  await workspace.getByLabel('Random Bytes per Token').selectOption('24');
+  await workspace.getByLabel('Encoding').selectOption('Base64');
+  await workspace.getByRole('spinbutton', { name: /Quantity/ }).fill('2');
+  await button('Generate Tokens').click();
+  const rows = workspace.locator('.gen-item-code');
+  await expect(rows).toHaveCount(2);
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    for (const [label, message, multiple] of [
+      ['Copy token 1', 'Copied item to clipboard.', false],
+      ['Copy All', 'Copied all to clipboard.', true],
+    ]) {
+      await button(label).click();
+      await expect(status).toHaveText(message);
+      const copied = await rows.evaluateAll(async (nodes, multiple) => {
+        const clipboard = (await navigator.clipboard.readText()).replaceAll(
+          '\r\n',
+          '\n',
+        );
+        const expected = multiple
+          ? nodes.map((node) => node.textContent).join('\n')
+          : nodes[0].textContent;
+        await navigator.clipboard.writeText('');
+        return clipboard === expected;
+      }, multiple);
+      expect(copied).toBe(true);
+    }
+  }
+  await button('Hide').click();
+  expect(
+    await rows.evaluateAll((nodes) =>
+      nodes.every((node) => /^•{32}$/.test(node.textContent)),
+    ),
+  ).toBe(true);
+  await button('Show').click();
+  expect(
+    await rows.evaluateAll((nodes) =>
+      nodes.every((node) => /^[A-Za-z0-9+/]{32}$/.test(node.textContent)),
+    ),
+  ).toBe(true);
+  await button('Hide').click();
+  await button('Regenerate').click();
+  for (const theme of ['dark', 'light']) {
+    if (theme === 'light')
+      await page.getByRole('button', { name: 'Switch theme' }).click();
+    for (const width of layouts) {
+      await expectWorkspaceToFit(page, width);
+      const artifactDirectory = process.env.DEVFORGE_SCREENSHOTS;
+      if (
+        artifactDirectory &&
+        browserName === 'chromium' &&
+        [375, 1440].includes(width)
+      ) {
+        await mkdir(artifactDirectory, { recursive: true });
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.screenshot({
+          path: resolve(
+            artifactDirectory,
+            'token-' + theme + '-' + width + '.png',
+          ),
+          fullPage: true,
+        });
+      }
+    }
+  }
+  await button('Regenerate').focus();
+  await expect(button('Regenerate')).toBeFocused();
+  expect(errors).toEqual([]);
+});

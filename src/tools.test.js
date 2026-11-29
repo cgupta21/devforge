@@ -888,6 +888,23 @@ test('Tool 46: Random Token Generator (hex, base64, base64url, length validation
   );
 });
 
+test('Random Token Generator canonical loader respects byte length and encoding', async () => {
+  const tool = await loadToolById('token');
+  const [token] = tool
+    .run('', 'Generate Tokens', {
+      bytes: '24 (192-bit)',
+      format: 'Base64URL',
+      count: 1,
+    })
+    .split('\n');
+  assert.equal(/^[A-Za-z0-9_-]{32}$/.test(token), true);
+  assert.equal(Buffer.from(token, 'base64url').length, 24);
+  assert.throws(
+    () => tool.run('', 'Generate Tokens', { byteLength: 4.5 }),
+    /Byte length must be between 4 and 1024/,
+  );
+});
+
 test('Tool 47: NanoID Generator (custom alphabet, length limits, invalid alphabet)', () => {
   const id = run('nanoid-generator', '1', 'Generate Nano IDs', {
     size: 21,

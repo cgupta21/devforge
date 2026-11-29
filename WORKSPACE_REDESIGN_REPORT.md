@@ -32,12 +32,21 @@ This report is in progress. The existing route suite opened all 100 registered t
 - Both themes fit at the seven planned widths. Four ignored screenshots show a masked 32-character result at 375 and 1440 px in both themes. Clipboard readback in Firefox and WebKit and browser zoom remain pending.
 - The Password changes include src/main.js, src/style.css, src/components/previews/visual-workspace.js, src/core/tool-loader.js, src/tools/generators/password.js, src/tools.test.js and tests/workspaces/generators.test.mjs.
 
+### Random Token evidence
+
+- The recovered default selected Base64URL while returning hexadecimal. The repair passes the selected format, exposes 4–1024 bytes, validates integer inputs, reconnects the dynamic loader and clears results when settings change.
+- Chromium passed 20 combined Generator checks (exit 0) after the functionality repairs. The final styled build passed both targeted Token checks in Chromium, Firefox and WebKit (exit 0 in each). These decoded every format and checked minimum and maximum byte sizes, quantity, masks, reset, clear, navigation, and seven widths in both themes. Chromium verified both clipboard actions.
+- The latest production build generated 107 pages (exit 0), and the unit suite passed 104 tests (exit 0). A new canonical-loader unit case exercises the legacy byte preset and Base64URL byte length.
+- Twelve screenshots are stored in the ignored screenshots/workspace-redesign directory. The filenames use qr-generator, password or token, plus theme and width. Passwords and tokens are masked.
+- Token changes include src/main.js, src/style.css, src/components/previews/visual-workspace.js, src/core/tool-loader.js, src/tools/generators/token.js, src/tools.test.js and tests/workspaces/generators.test.mjs.
+
 ## Checkpoints and preview
 
 - Recovery 67e4fe498d1b1a467cb0160d5110d495909b7282.
 - QR ba7cf5867f7de12eedf8c7d4d91cf4e828494a0c.
+- Password bd4b5d67a9dcc4c3eefaf15c43f26508b15741ce.
 - Feature branch feature/workspace-redesign. Both main and origin/main point to 5cd92a880a64f8e911dd3b2fffde78e2f084100c.
-- Local preview http://127.0.0.1:4175/. Resume with Random Token Generator.
+- Local preview http://127.0.0.1:4175/. Resume with NanoID Generator.
 
 ## Per-tool results
 
@@ -45,7 +54,7 @@ This report is in progress. The existing route suite opened all 100 registered t
 | ------------------------------ | --------------------- | --------------- | ----------------------- | ----------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | QR Code Generator              | qr-generator          | Generators      | FUNCTIONALLY VERIFIED   | FUNCTIONALLY VERIFIED   | Chromium, Firefox, WebKit | Seven content types decoded. PNG/SVG downloads verified in all three browsers, image/SVG clipboard readback in Chromium. Both themes fit seven widths. Browser zoom and full keyboard traversal pending. |
 | Password Generator             | password              | Generators      | FUNCTIONALLY VERIFIED   | FUNCTIONALLY VERIFIED   | Chromium, Firefox, WebKit | Character classes, exclusions, regeneration, masking, batch, reset and clear verified. Chromium clipboard readback passed. Both themes fit seven widths.                                                 |
-| Random Token Generator         | token                 | Generators      | PENDING                 | PENDING                 | —                         | Dedicated UI uses the engine directly. The dynamic loader returns undefined.                                                                                                                             |
+| Random Token Generator         | token                 | Generators      | FUNCTIONALLY VERIFIED   | FUNCTIONALLY VERIFIED   | Chromium, Firefox, WebKit | Hex, Base64 and Base64URL independently checked at preset and custom lengths. Both themes fit seven widths. Chromium verified individual and batch clipboard contents.                                   |
 | NanoID Generator               | nanoid                | Generators      | PENDING                 | PENDING                 | —                         | The implementation ID is nanoid-generator while the metadata and route use nanoid.                                                                                                                       |
 | Secure Random Number Generator | secure-random         | Generators      | PENDING                 | PENDING                 | —                         | Pending source review and browser coverage                                                                                                                                                               |
 | Lorem Ipsum Generator          | lorem-ipsum           | Generators      | PENDING                 | PENDING                 | —                         | Pending source review and browser coverage                                                                                                                                                               |

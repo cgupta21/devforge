@@ -39,14 +39,10 @@ export const randomTokenTool = {
     },
   ],
   run: (input, action = 'Generate Tokens', options = {}) => {
-    const rawBytes =
-      options.byteLength !== undefined
-        ? options.byteLength
-        : options.bytes || '32';
-    const byteMatch = String(rawBytes).match(/^\d+/);
-    const numBytes = byteMatch ? parseInt(byteMatch[0], 10) : 32;
+    const preset = String(options.bytes || '32').match(/^\d+/)?.[0];
+    const numBytes = Number(options.byteLength ?? preset ?? 32);
 
-    if (numBytes < 4 || numBytes > 1024) {
+    if (!Number.isInteger(numBytes) || numBytes < 4 || numBytes > 1024) {
       throw new Error('Byte length must be between 4 and 1024 bytes.');
     }
 
@@ -54,7 +50,7 @@ export const randomTokenTool = {
     if (input && Number.isInteger(Number(input.trim()))) {
       count = Number(input.trim());
     }
-    if (count < 1 || count > 100) {
+    if (!Number.isInteger(count) || count < 1 || count > 100) {
       throw new Error('Count must be between 1 and 100.');
     }
 

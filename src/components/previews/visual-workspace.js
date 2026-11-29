@@ -4343,8 +4343,20 @@ export function mountVisualTool(
     let currentItems = [];
     let currentText = '';
     let masked = false;
+    let resultRevision = 0;
+
+    const copyResult = async (value, message) => {
+      const request = resultRevision;
+      const copied = await copyToClipboard(value);
+      if (request !== resultRevision || !container.isConnected) return;
+      statusEl.className = copied
+        ? 'qr-status is-success'
+        : 'qr-status is-error';
+      statusEl.textContent = copied ? message : 'Unable to copy to clipboard.';
+    };
 
     const renderOutput = (items, rawText, maskable = false) => {
+      resultRevision++;
       currentItems = items;
       currentText = rawText;
       listEl.innerHTML = '';
@@ -4376,16 +4388,13 @@ export function mountVisualTool(
           cp.type = 'button';
           cp.className = 'btn-secondary gen-item-copy';
           cp.textContent = 'Copy';
-          cp.onclick = async () => {
-            try {
-              await navigator.clipboard.writeText(item);
-              statusEl.className = 'qr-status is-success';
-              statusEl.textContent = 'Copied item to clipboard.';
-            } catch {
-              statusEl.className = 'qr-status is-error';
-              statusEl.textContent = 'Unable to copy to clipboard.';
-            }
-          };
+          if (tool.id === 'token') {
+            cp.setAttribute(
+              'aria-label',
+              'Copy token ' + (ul.children.length + 1),
+            );
+          }
+          cp.onclick = () => copyResult(item, 'Copied item to clipboard.');
           row.append(code, cp);
           ul.appendChild(row);
         }
@@ -4416,6 +4425,8 @@ export function mountVisualTool(
     let resetFn = () => {};
 
     if (tool.id === 'token') {
+      wrapper.classList.add('token-workspace');
+      listEl.removeAttribute('aria-live');
       genBtn.textContent = 'Generate Tokens';
       visBtn.hidden = false;
       const bytesF = makeField(
@@ -4429,9 +4440,22 @@ export function mountVisualTool(
             { value: '24', label: '24 bytes (192 bits)' },
             { value: '32', label: '32 bytes (256 bits)' },
             { value: '64', label: '64 bytes (512 bits)' },
+            { value: 'custom', label: 'Custom byte length' },
           ],
         },
       );
+      const customBytes = makeField(
+        'tok-custom-bytes',
+        'Custom byte length (4–1024)',
+        'number',
+        32,
+        {
+          min: 4,
+          max: 1024,
+          step: 1,
+        },
+      );
+      customBytes.wrap.hidden = true;
       const encF = makeField('tok-enc', 'Encoding', 'select', 'Base64URL', {
         options: [
           { value: 'Hexadecimal', label: 'Hexadecimal' },
@@ -4443,19 +4467,43 @@ export function mountVisualTool(
         min: 1,
         max: 100,
       });
-      controlsCol.append(bytesF.wrap, encF.wrap, qtyF.wrap, btnRow);
+      controlsCol.append(
+        bytesF.wrap,
+        customBytes.wrap,
+        encF.wrap,
+        qtyF.wrap,
+        btnRow,
+      );
 
-      runFn = async () => {
+      const markTokenStale = () => {
+        if (!currentText) return;
+        renderOutput([], '');
+        statusEl.className = 'qr-status';
+        statusEl.textContent = 'Settings changed. Generate tokens to update.';
+      };
+      bytesF.inp.onchange = () => {
+        customBytes.wrap.hidden = bytesF.inp.value !== 'custom';
+        markTokenStale();
+      };
+      customBytes.inp.oninput = markTokenStale;
+      encF.inp.onchange = markTokenStale;
+      qtyF.inp.oninput = markTokenStale;
+
+      runFn = () => {
         updateMachineState(document, 'processing', 'generation');
         try {
-          const bytes = Number(bytesF.inp.value);
+          const bytes = Number(
+            bytesF.inp.value === 'custom'
+              ? customBytes.inp.value
+              : bytesF.inp.value,
+          );
           const qty = Number(qtyF.inp.value);
           if (!Number.isInteger(qty) || qty < 1 || qty > 100) {
             throw new Error('Quantity must be between 1 and 100.');
           }
-          const out = await randomTokenTool.run('', 'Generate', {
+          const out = randomTokenTool.run('', 'Generate Tokens', {
             byteLength: bytes,
-            encoding: encF.inp.value,
+            format: encF.inp.value,
             count: qty,
           });
           const items = out.split('\n').filter(Boolean);
@@ -4471,6 +4519,8 @@ export function mountVisualTool(
       };
       resetFn = () => {
         bytesF.inp.value = '32';
+        customBytes.inp.value = '32';
+        customBytes.wrap.hidden = true;
         encF.inp.value = 'Base64URL';
         qtyF.inp.value = '5';
         renderOutput([], '');
@@ -4668,16 +4718,9 @@ export function mountVisualTool(
     regenBtn.onclick = runFn;
     resetBtn.onclick = resetFn;
 
-    copyAllBtn.onclick = async () => {
+    copyAllBtn.onclick = () => {
       if (!currentText) return;
-      try {
-        await navigator.clipboard.writeText(currentText);
-        statusEl.className = 'qr-status is-success';
-        statusEl.textContent = 'Copied all to clipboard.';
-      } catch {
-        statusEl.className = 'qr-status is-error';
-        statusEl.textContent = 'Unable to copy to clipboard.';
-      }
+      return copyResult(currentText, 'Copied all to clipboard.');
     };
 
     dlBtn.onclick = () => {

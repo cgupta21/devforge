@@ -3155,6 +3155,7 @@ footer {
 
 .qr-field input,
 .qr-field textarea,
+.token-workspace .qr-field select,
 .visual-control select {
   min-height: 44px;
   padding: 10px 12px;
@@ -3167,6 +3168,7 @@ footer {
 
 .light .qr-field input,
 .light .qr-field textarea,
+.light .token-workspace .qr-field select,
 .light .visual-control select {
   border-color: #cbd5e1;
   background: #ffffff;
@@ -3175,6 +3177,7 @@ footer {
 
 .qr-field input:focus-visible,
 .qr-field textarea:focus-visible,
+.token-workspace .qr-field select:focus-visible,
 .visual-control select:focus-visible {
   outline: 2px solid var(--accent, #d12f2f);
   outline-offset: 2px;
@@ -3401,7 +3404,7 @@ footer {
 }
 
 .light
-  :is(.qr-workspace, .password-workspace)
+  :is(.qr-workspace, .password-workspace, .token-workspace)
   :is(
     .visual-preview-col,
     .qr-svg-source,
@@ -3412,11 +3415,15 @@ footer {
   color: var(--text);
 }
 
-.light :is(.qr-workspace, .password-workspace) .qr-status.is-success {
+.light
+  :is(.qr-workspace, .password-workspace, .token-workspace)
+  .qr-status.is-success {
   color: #17653a;
 }
 
-.light :is(.qr-workspace, .password-workspace) .qr-status.is-error {
+.light
+  :is(.qr-workspace, .password-workspace, .token-workspace)
+  .qr-status.is-error {
   color: var(--red);
 }
 
@@ -3544,6 +3551,19 @@ footer {
 }
 
 /* Phase 13.4 Generator List Workspaces */
+.token-workspace [hidden] {
+  display: none;
+}
+
+.token-workspace .gen-item-copy {
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel-elevated);
+  color: var(--text);
+}
+
 .gen-list-output {
   width: 100%;
   max-height: 320px;
