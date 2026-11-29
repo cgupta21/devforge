@@ -413,3 +413,87 @@ test('CSV to JSON preserves strings and parses quoted, multiline and typed field
   await expectLocalOnly(page, requests);
   expect(errors).toEqual([]);
 });
+
+test('JSON to YAML preserves types, Unicode, escaping and indentation', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'json-to-yaml',
+  );
+  const requests = watchRequests(page);
+
+  const finalInput = JSON.stringify({
+    version: '2.0',
+    server: { host: 'localhost', port: 8080, enabled: true },
+    labels: ['dev', 'local'],
+    empty: null,
+    title: 'Zoë 🚀',
+  });
+  const finalExpected =
+    'version: "2.0"\nserver:\n  host: localhost\n  port: 8080\n  enabled: true\nlabels:\n  - dev\n  - local\nempty: null\ntitle: Zoë 🚀\n';
+  expect(
+    await runTool(page, 'Convert to YAML', finalInput, { indent: '2' }),
+  ).toBe(finalExpected);
+
+  const nestedInput = JSON.stringify({
+    server: { host: 'localhost', ports: [8080, 8081], tls: false },
+    labels: ['dev', 'local'],
+  });
+  expect(
+    await runTool(page, 'Convert to YAML', nestedInput, { indent: '4' }),
+  ).toBe(
+    'server:\n    host: localhost\n    ports:\n        - 8080\n        - 8081\n    tls: false\nlabels:\n    - dev\n    - local\n',
+  );
+
+  const escapingInput = JSON.stringify({
+    quoted: 'a: b # comment',
+    multiline: 'line one\nline two',
+    unicode: 'Zoë 🚀 日本語',
+    big: '9007199254740995',
+    emptyObject: {},
+    emptyArray: [],
+    truthy: true,
+    nothing: null,
+    number: 12.5,
+  });
+  expect(
+    await runTool(page, 'Convert to YAML', escapingInput, { indent: '2' }),
+  ).toBe(
+    'quoted: "a: b # comment"\nmultiline: |-\n  line one\n  line two\nunicode: Zoë 🚀 日本語\nbig: "9007199254740995"\nemptyObject: {}\nemptyArray: []\ntruthy: true\nnothing: null\nnumber: 12.5\n',
+  );
+
+  // JSON.parse applies last-key-wins before YAML serialization.
+  expect(
+    await runTool(page, 'Convert to YAML', '{"name":"first","name":"last"}', {
+      indent: '2',
+    }),
+  ).toBe('name: last\n');
+  expect(
+    await runTool(page, 'Convert to YAML', '[1,"Zoë",null]', {
+      indent: '2',
+    }),
+  ).toBe('- 1\n- Zoë\n- null\n');
+  expect(
+    await runTool(page, 'Convert to YAML', '"plain"', { indent: '2' }),
+  ).toBe('plain\n');
+
+  await expectFailure(page, 'Convert to YAML', '');
+  await expectFailure(page, 'Convert to YAML', '{ bad');
+  expect(
+    await runTool(page, 'Convert to YAML', finalInput, { indent: '2' }),
+  ).toBe(finalExpected);
+  await expect(page.locator('#interactive-container')).toBeHidden();
+  await expectClipboard(context, page, finalExpected);
+  await expectDownload(page, 'json-to-yaml-export.yaml', finalExpected);
+  await verifyCommonWorkspace(page, 'json-to-yaml', {
+    action: 'Convert to YAML',
+    input: finalInput,
+    options: { indent: '2' },
+    defaults: { indent: '2' },
+    alternateOptions: { indent: '4' },
+    expected: finalExpected,
+    filename: 'json-to-yaml-export.yaml',
+  });
+  await expectLocalOnly(page, requests);
+  expect(errors).toEqual([]);
+});

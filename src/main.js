@@ -1673,7 +1673,7 @@ ${
         }
       }
       const indentEl = $('#opt-indent');
-      if (indentEl) {
+      if (indentEl && !isConversionTool(t.id)) {
         opts.indent =
           t.id === 'json'
             ? indentEl.value
