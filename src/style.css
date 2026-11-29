@@ -3089,6 +3089,20 @@ footer {
   color: var(--text);
 }
 
+.unit-results {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  width: 100%;
+  gap: 6px 16px;
+  margin: 0;
+}
+
+.unit-results dd {
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
 .tr-reference {
   width: 110px;
   border: 1px dashed var(--muted);
@@ -3518,7 +3532,8 @@ footer {
     .gradient-workspace,
     .radius-workspace,
     .transform-workspace,
-    .filter-workspace
+    .filter-workspace,
+    .unit-workspace
   )
   :is(
     .visual-preview-col,

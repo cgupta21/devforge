@@ -5493,67 +5493,120 @@ export function mountVisualTool(
       };
       update();
     } else if (tool.id === 'css-unit-converter') {
-      let val = 16;
-      let unit = 'px';
-      let base = 16;
-      const update = () => {
-        const px = convertToPx(val, unit, base);
-        const all = convertPxToAll(px, base);
-        const entries = Object.entries(all)
-          .map(
-            ([k, v]) =>
-              `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.06);"><strong>${k}</strong><span>${v}</span></div>`,
-          )
-          .join('');
-        stageEl.innerHTML = `<div style="width:100%;font-size:13px;font-family:var(--font-mono);">${entries}</div>`;
-        setCss(JSON.stringify(all, null, 2));
+      wrapper.classList.add('unit-workspace');
+      statusEl.setAttribute('role', 'status');
+      copyBtn.textContent = 'Copy Result';
+      const defaults = {
+        rootFontSize: 16,
+        parentFontSize: 16,
+        viewportWidth: 1920,
+        viewportHeight: 1080,
       };
-      controlsCol.append(
-        createSliderControl({
-          id: 'unit-val',
-          label: 'Value',
-          min: 1,
-          max: 200,
-          step: 1,
-          value: val,
-          onChange: (v) => {
-            val = v;
-            update();
-          },
-        }),
+      const units = [
+        'px',
+        'rem',
+        'em',
+        'vw',
+        'vh',
+        'vmin',
+        'vmax',
+        'pt',
+        'pc',
+        'in',
+        'cm',
+        'mm',
+      ];
+      const all = 'All Units (JSON)';
+      const numbers = {};
+      const addNumber = (name, label, value) => {
+        const field = document.createElement('label');
+        field.className = 'qr-field';
+        field.textContent = label;
+        const input = document.createElement('input');
+        input.type = 'number';
+        input.step = 'any';
+        input.defaultValue = String(value);
+        input.oninput = update;
+        numbers[name] = input;
+        field.append(input);
+        controlsCol.append(field);
+      };
+      const selectUnit = (id, label, values) =>
         createSelectControl({
-          id: 'unit-type',
-          label: 'Unit',
-          options: [
-            { value: 'px', label: 'px' },
-            { value: 'rem', label: 'rem' },
-            { value: 'em', label: 'em' },
-            { value: 'pt', label: 'pt' },
-            { value: '%', label: '%' },
-          ],
-          value: unit,
-          onChange: (v) => {
-            unit = v;
-            update();
-          },
-        }),
-        createSliderControl({
-          id: 'unit-base',
-          label: 'Root Font Size (px)',
-          min: 10,
-          max: 24,
-          step: 1,
-          value: base,
-          onChange: (v) => {
-            base = v;
-            update();
-          },
-        }),
+          id,
+          label,
+          value: values[0],
+          options: values.map((value) => ({ value, label: value })),
+          onChange: update,
+        });
+      addNumber('value', 'Value', 16);
+      const unit = selectUnit('unit-type', 'Unit', units);
+      controlsCol.append(unit);
+      addNumber('rootFontSize', 'Root Font Size (px)', defaults.rootFontSize);
+      addNumber(
+        'parentFontSize',
+        'Parent Font Size (px)',
+        defaults.parentFontSize,
       );
+      addNumber('viewportWidth', 'Viewport Width (px)', defaults.viewportWidth);
+      addNumber(
+        'viewportHeight',
+        'Viewport Height (px)',
+        defaults.viewportHeight,
+      );
+      const format = selectUnit('unit-target', 'Target Unit', [all, ...units]);
+      controlsCol.append(format);
+      const unitSelect = unit.querySelector('select');
+      const targetSelect = format.querySelector('select');
+      const list = document.createElement('dl');
+      list.className = 'unit-results';
+      stageEl.append(list);
+
+      function update() {
+        const context = Object.fromEntries(
+          Object.keys(defaults).map((key) => [key, numbers[key].valueAsNumber]),
+        );
+        const value = numbers.value.valueAsNumber;
+        list.replaceChildren();
+        if (
+          !Number.isFinite(value) ||
+          Object.values(context).some((n) => !Number.isFinite(n) || n <= 0)
+        ) {
+          setCss('');
+          copyBtn.disabled = true;
+          statusEl.className = 'qr-status is-error';
+          statusEl.textContent =
+            'Enter a number and positive font and viewport sizes.';
+          return;
+        }
+        const converted = convertPxToAll(
+          convertToPx(value, unitSelect.value, context),
+          context,
+        );
+        const target = targetSelect.value;
+        const visible = target === all ? units : [target];
+        for (const key of visible) {
+          const label = document.createElement('dt');
+          const result = document.createElement('dd');
+          label.textContent = key;
+          result.textContent = converted[key];
+          list.append(label, result);
+        }
+        setCss(
+          target === all
+            ? JSON.stringify(converted, null, 2)
+            : converted[target],
+        );
+        copyBtn.disabled = false;
+        statusEl.className = 'qr-status';
+        statusEl.textContent = 'Result ready.';
+      }
+
       resetBtn.onclick = () => {
-        val = 16;
-        unit = 'px';
-        base = 16;
+        for (const field of Object.values(numbers))
+          field.value = field.defaultValue;
+        unitSelect.value = 'px';
+        targetSelect.value = all;
         update();
       };
       update();

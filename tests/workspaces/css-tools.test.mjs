@@ -386,3 +386,69 @@ test('css-filter applies and exports the configured filter chain', async (test) 
   await expect(sample).toHaveCSS('filter', 'none');
   expect(errors).toEqual([]);
 });
+
+test('css-unit-converter honors font, viewport and physical unit context', async (test) => {
+  const { page, context, errors } = await openWorkspace(
+    test,
+    session,
+    'css-unit-converter',
+  );
+  const workspace = page.locator('#interactive-container');
+  const output = workspace.locator('.qr-svg-source code');
+  const number = (name) =>
+    workspace.getByRole('spinbutton', { name, exact: true });
+  const button = (name) => workspace.getByRole('button', { name, exact: true });
+  const unit = workspace.getByLabel('Unit', { exact: true });
+  await unit.selectOption('rem');
+  await workspace.getByRole('spinbutton', { name: /^Value/ }).fill('2');
+  await workspace
+    .getByRole('spinbutton', { name: /^Root Font Size/ })
+    .fill('20');
+  await expect(output).toContainText('40px', { timeout: 2000 });
+  await number('Parent Font Size (px)').fill('10');
+  await number('Viewport Width (px)').fill('1000');
+  await number('Viewport Height (px)').fill('500');
+  const conversions = JSON.parse(await output.textContent());
+  expect(conversions).toMatchObject({
+    px: '40px',
+    rem: '2rem',
+    em: '4em',
+    vw: '4vw',
+    vh: '8vh',
+    vmin: '8vmin',
+    vmax: '4vmax',
+    pt: '30pt',
+    pc: '2.5pc',
+    context: {
+      rootFontSize: '20px',
+      parentFontSize: '10px',
+      viewport: '1000x500px',
+    },
+  });
+  await unit.selectOption('cm');
+  await number('Value').fill('2.54');
+  const target = workspace.getByLabel('Target Unit');
+  await target.selectOption('px');
+  await expect(output).toHaveText('96px');
+  await unit.selectOption('px');
+  await number('Value').fill('-16');
+  await target.selectOption('em');
+  await expect(output).toHaveText('-1.6em');
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await button('Copy Result').click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      '-1.6em',
+    );
+  }
+  await verifyLayouts(page, 'css-unit-converter');
+  await number('Root Font Size (px)').fill('0');
+  await expect(workspace.getByRole('status')).toContainText('positive');
+  await expect(button('Copy Result')).toBeDisabled();
+  await button('Reset Defaults').click();
+  await expect(unit).toHaveValue('px');
+  await expect(number('Value')).toHaveValue('16');
+  await expect(number('Root Font Size (px)')).toHaveValue('16');
+  expect(JSON.parse(await output.textContent()).rem).toBe('1rem');
+  expect(errors).toEqual([]);
+});
