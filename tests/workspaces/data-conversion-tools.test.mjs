@@ -261,3 +261,155 @@ test('JSON to CSV preserves strings, Unicode, multiline values and delimiter opt
   await expectLocalOnly(page, requests);
   expect(errors).toEqual([]);
 });
+
+test('CSV to JSON preserves strings and parses quoted, multiline and typed fields', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'csv-to-json',
+  );
+  const requests = watchRequests(page);
+
+  // BOM removal, RFC 4180 quoted commas, doubled quotes, embedded LF, CRLF
+  // rows and a trailing empty cell all have hand-written expected values.
+  const basicInput =
+    '\uFEFFid,name,note\r\n007,"Gupta, A.","line one\nline two"\r\n008,"O""Neil, P.",';
+  const finalParsed = `[
+  {
+    "id": "007",
+    "name": "Gupta, A.",
+    "note": "line one\\nline two"
+  },
+  {
+    "id": "008",
+    "name": "O\\"Neil, P.",
+    "note": ""
+  }
+]`;
+  expect(await runTool(page, 'Convert to JSON', basicInput)).toBe(finalParsed);
+
+  expect(
+    await runTool(page, 'Convert to JSON', 'id;name\n01;Zoë 🚀', {
+      delimiter: ';',
+    }),
+  ).toBe(`[
+  {
+    "id": "01",
+    "name": "Zoë 🚀"
+  }
+]`);
+  expect(
+    await runTool(page, 'Convert to JSON', 'id\tname\n01\tDoe', {
+      delimiter: 'Tab',
+    }),
+  ).toBe(`[
+  {
+    "id": "01",
+    "name": "Doe"
+  }
+]`);
+  expect(
+    await runTool(page, 'Convert to JSON', 'id|name\n01|Doe', {
+      delimiter: '|',
+    }),
+  ).toBe(`[
+  {
+    "id": "01",
+    "name": "Doe"
+  }
+]`);
+  await setOptions(page, {
+    dynamicTyping: false,
+    header: true,
+    delimiter: 'Auto',
+  });
+
+  expect(
+    await runTool(page, 'Convert to JSON', '01,Zoë\n02,Doe', {
+      header: false,
+    }),
+  ).toBe(`[
+  [
+    "01",
+    "Zoë"
+  ],
+  [
+    "02",
+    "Doe"
+  ]
+]`);
+  await setOptions(page, {
+    dynamicTyping: false,
+    header: true,
+    delimiter: 'Auto',
+  });
+
+  // Type inference is opt-in; the default keeps the leading zeros intact.
+  const defaultsParsed = JSON.parse(
+    await runTool(page, 'Convert to JSON', 'id,code\n007,alpha'),
+  );
+  expect(defaultsParsed[0].id).toBe('007');
+  expect(
+    await runTool(
+      page,
+      'Convert to JSON',
+      'id,code,active\n1,007,true\n2,008,false',
+      { dynamicTyping: true },
+    ),
+  ).toBe(`[
+  {
+    "id": 1,
+    "code": 7,
+    "active": true
+  },
+  {
+    "id": 2,
+    "code": 8,
+    "active": false
+  }
+]`);
+  await setOptions(page, {
+    dynamicTyping: false,
+    header: true,
+    delimiter: 'Auto',
+  });
+
+  expect(await runTool(page, 'Convert to JSON', 'name,name\nAlice,Bob')).toBe(`[
+  {
+    "name": "Alice",
+    "name_1": "Bob"
+  }
+]`);
+
+  await expectFailure(page, 'Convert to JSON', '');
+  await expectFailure(page, 'Convert to JSON', 'id,name\n1,"unterminated');
+  await expectFailure(
+    page,
+    'Convert to JSON',
+    'id,name\n01,Doe\n02,Extra,Third',
+  );
+  await setOptions(page, {
+    dynamicTyping: false,
+    header: true,
+    delimiter: 'Auto',
+  });
+
+  expect(await runTool(page, 'Convert to JSON', basicInput)).toBe(finalParsed);
+  await expect(page.locator('.net-summary-table th')).toHaveCount(4);
+  await expect(page.locator('.net-summary-table tbody tr')).toHaveCount(2);
+  await expect(
+    page.locator('.net-summary-table tbody tr').first(),
+  ).toContainText('007');
+  await expectClipboard(context, page, finalParsed);
+  await expectDownload(page, 'csv-to-json-export.json', finalParsed);
+  await verifyCommonWorkspace(page, 'csv-to-json', {
+    action: 'Convert to JSON',
+    input: basicInput,
+    defaults: { dynamicTyping: false, header: true, delimiter: 'Auto' },
+    alternateOptions: { delimiter: ';' },
+    expected: finalParsed,
+    filename: 'csv-to-json-export.json',
+  });
+  await expectLocalOnly(page, requests);
+  expect(errors).toEqual([]);
+});
