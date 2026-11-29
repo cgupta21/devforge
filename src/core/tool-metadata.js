@@ -201,7 +201,7 @@ export const allToolsMetadata = [
     symbol: '📱⬛',
     desc: 'Generate scannable QR codes for text, URLs, and Wi-Fi credentials with SVG and Data URL export.',
     actions: ['Generate QR Code'],
-    example: 'https://devforge.local',
+    example: 'https://devforge-tools.pages.dev/',
     options: [
       {
         id: 'errorCorrectionLevel',

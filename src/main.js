@@ -17,7 +17,11 @@ import {
   copyToClipboard,
   downloadFile,
 } from './core/file-utils.js';
-import { icons, getCategorySvg } from './components/icons.js';
+import { icons, getCategorySvg, getToolIcon } from './components/icons.js';
+
+document.addEventListener('visibilitychange', () => {
+  document.documentElement.classList.toggle('page-hidden', document.hidden);
+});
 import { createCommandPalette } from './components/command-palette.js';
 import {
   renderAboutPage,
@@ -364,7 +368,7 @@ function renderCards() {
 </a>
 `;
 
-    el.querySelector('.tool-symbol').textContent = t.symbol;
+    el.querySelector('.tool-symbol').innerHTML = getToolIcon(t);
 
     el.querySelector('.star').onclick = (e) => {
       e.preventDefault();
@@ -547,7 +551,7 @@ function openTool(t) {
     .join('');
 
   let optionsHtml = '';
-  if (t.options && t.options.length > 0) {
+  if (t.id !== 'qr-generator' && t.options && t.options.length > 0) {
     optionsHtml =
       `<div class="toolbar-options">` +
       t.options
@@ -795,7 +799,33 @@ ${viewTabsHtml}
     };
   });
 
+  const customVisualGenerators = [
+    'qr-generator',
+    'password',
+    'token',
+    'nanoid',
+    'secure-random',
+    'lorem-ipsum',
+    'uuid',
+    'css-gradient',
+    'box-shadow',
+    'border-radius',
+    'flexbox-playground',
+    'cubic-bezier',
+    'css-grid',
+    'css-transform',
+    'css-filter',
+    'css-unit-converter',
+    'css-animation',
+  ];
   if (isVisualTool(t.id)) {
+    if (customVisualGenerators.includes(t.id) && editorsArea) {
+      editorsArea.style.display = 'none';
+    }
+    if (t.id !== 'qr-generator' && customVisualGenerators.includes(t.id)) {
+      const tb = $('.toolbar');
+      if (tb) tb.style.display = 'none';
+    }
     mountVisualTool(interactiveContainer, t, input, output, () => {
       updateLineNumbers(output, outLines);
       updateStats(output.value, outCount);
