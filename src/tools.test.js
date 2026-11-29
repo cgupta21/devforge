@@ -1936,3 +1936,36 @@ test('Tool 100: Git Command Builder (workflows, safe recipes, destructive warnin
   assert.ok(destructiveWf.includes('DANGER'));
   assert.ok(destructiveWf.includes('git reset --hard'));
 });
+
+test('Networking repair: HTTP Request Builder Basic auth parity and UTF-8', () => {
+  const config = {
+    url: 'https://api.devforge.local/v1/items',
+    method: 'GET',
+    auth: { type: 'basic', username: 'caf�', password: 's�cret' },
+  };
+  const input = JSON.stringify(config);
+  const unmasked = `Basic ${Buffer.from('caf�:s�cret', 'utf8').toString('base64')}`;
+  const masked = `Basic ${Buffer.from('caf�:��������', 'utf8').toString('base64')}`;
+
+  for (const target of [
+    'cURL Command',
+    'JavaScript Fetch',
+    'Python Requests',
+    'All Snippets',
+  ]) {
+    const output = run('http-request-builder', input, 'Generate Code', {
+      target,
+      maskAuth: false,
+    });
+    assert.ok(
+      output.includes(unmasked),
+      `${target} includes Basic credentials`,
+    );
+  }
+
+  const safe = run('http-request-builder', input, 'Generate Code', {
+    target: 'All Snippets',
+  });
+  assert.ok(safe.includes(masked));
+  assert.ok(!safe.includes('s�cret'));
+});

@@ -1,0 +1,277 @@
+/**
+ * Networking Workspace Browser Tests
+ *
+ * Each test drives the built application in a real browser and compares the
+ * visible output with expectations derived independently of the Networking
+ * engines: published HTTP/RFC tables, native URL and URLSearchParams, Node
+ * Buffer/crypto, explicit address arithmetic and hand-written request strings.
+ * No Networking engine is imported.
+ */
+
+import { before, test } from 'node:test';
+import { readFile } from 'node:fs/promises';
+import { expect } from '@playwright/test';
+import {
+  openWorkspace,
+  startWorkspaceBrowser,
+  verifyWorkspaceLayouts,
+} from './browser.mjs';
+
+const browserName = process.env.DEVFORGE_TEST_BROWSER || 'chromium';
+let session;
+
+before(async (t) => {
+  session = await startWorkspaceBrowser(t, browserName, {
+    origin: process.env.DEVFORGE_WORKSPACE_ORIGIN,
+  });
+});
+
+async function setOptions(page, options = {}) {
+  for (const [id, value] of Object.entries(options)) {
+    const control = page.locator(`#opt-${id}`);
+    expect(await control.count(), `option #opt-${id}`).toBe(1);
+    const type = await control.getAttribute('type');
+    if (type === 'checkbox') await control.setChecked(Boolean(value));
+    else await control.selectOption(String(value));
+  }
+}
+
+async function runTool(page, action, input, options = {}) {
+  await page.locator('#input').fill(input);
+  await setOptions(page, options);
+  await page.locator(`button.run[data-action="${action}"]`).click();
+  await expect(page.locator('#status')).toContainText('Completed', {
+    timeout: 15000,
+  });
+  return page.locator('#output').inputValue();
+}
+
+async function expectFailure(page, action, input, options = {}) {
+  await page.locator('#input').fill(input);
+  await setOptions(page, options);
+  await page.locator(`button.run[data-action="${action}"]`).click();
+  await expect(page.locator('#status')).toContainText('Error:', {
+    timeout: 15000,
+  });
+  await expect(page.locator('#output')).toHaveValue('');
+  await expect(page.locator('#interactive-container')).toBeHidden();
+}
+
+async function expectClipboard(context, page, expected) {
+  if (browserName !== 'chromium') return;
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.locator('#copy').click();
+  await expect(page.locator('#status')).toContainText('Copied to clipboard');
+  const normalize = (value) => value.replace(/\r\n/g, '\n');
+  expect(
+    normalize(await page.evaluate(() => navigator.clipboard.readText())),
+  ).toBe(normalize(expected));
+}
+
+async function expectDownload(page, filename, expected) {
+  const pending = page.waitForEvent('download');
+  await page.locator('#download').click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toBe(filename);
+  expect(await readFile(await download.path(), 'utf8')).toBe(expected);
+}
+
+function watchRequests(page) {
+  const requests = [];
+  page.on('request', (request) => requests.push(request.url()));
+  return requests;
+}
+
+async function expectLocalOnly(page, requests) {
+  const resources = await page.evaluate(() =>
+    performance
+      .getEntriesByType('resource')
+      .map((entry) => entry.name)
+      .filter((url) => !url.startsWith(location.origin)),
+  );
+  const external = [...requests, ...resources].filter(
+    (url) => !url.startsWith(session.origin) && !url.startsWith('data:'),
+  );
+  expect(external).toEqual([]);
+}
+
+async function verifyCommonWorkspace(
+  page,
+  id,
+  {
+    action,
+    input,
+    options = {},
+    defaults = {},
+    alternateOptions = {},
+    expected,
+    filename,
+  },
+) {
+  await expect(page.locator('#reset')).toHaveCount(1);
+  await expect(page.locator('#swap')).toHaveCount(0);
+
+  if (Object.keys(alternateOptions).length > 0) {
+    await setOptions(page, alternateOptions);
+    await expect(page.locator('#status')).toContainText(
+      'Options changed. Run the tool again.',
+    );
+    await expect(page.locator('#output')).toHaveValue('');
+  }
+
+  await page.locator('#input').fill(`${input} STALE`);
+  await expect(page.locator('#status')).toContainText(
+    'Input changed. Run the tool again.',
+  );
+  await expect(page.locator('#output')).toHaveValue('');
+
+  await page.locator('#clear').click();
+  await expect(page.locator('#input')).toHaveValue('');
+  await expect(page.locator('#output')).toHaveValue('');
+
+  await page.locator('#reset').click();
+  for (const [optionId, value] of Object.entries(defaults)) {
+    const control = page.locator(`#opt-${optionId}`);
+    if ((await control.getAttribute('type')) === 'checkbox') {
+      await expect(control).toBeChecked({ checked: Boolean(value) });
+    } else {
+      await expect(control).toHaveValue(String(value));
+    }
+  }
+  await expect(page.locator('#output')).toHaveValue('');
+
+  expect(await runTool(page, action, input, options)).toBe(expected);
+  expect(await runTool(page, action, input, options)).toBe(expected);
+  await verifyWorkspaceLayouts(page, id, browserName);
+}
+
+test('HTTP Request Builder exports exact snippets and masks credentials', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'http-request-builder',
+  );
+  const requests = watchRequests(page);
+
+  // Published POSIX single-quote escaping: every apostrophe becomes '\''.
+  const shellQuote = (value) => `'${String(value).replace(/'/g, "'\\''")}'`;
+  expect(shellQuote("X-Quote: it's")).toBe("'X-Quote: it'\\''s'");
+
+  const config = {
+    url: 'https://api.devforge.local/v1/items?active=true',
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Quote': "it's",
+    },
+    auth: { type: 'bearer', token: 'secret_token_123' },
+    body: { name: 'DevForge', active: true },
+  };
+  const input = JSON.stringify(config);
+  const maskedHeaders = {
+    ...config.headers,
+    Authorization: 'Bearer ••••••••',
+  };
+  const bodyJson = '{"name":"DevForge","active":true}';
+  const expectedCurl = [
+    'curl -X PATCH',
+    `-H ${shellQuote('Content-Type: application/json')}`,
+    `-H ${shellQuote("X-Quote: it's")}`,
+    `-H ${shellQuote('Authorization: Bearer ••••••••')}`,
+    `-d ${shellQuote(bodyJson)}`,
+    shellQuote(config.url),
+  ].join(' \\\n  ');
+  const fetchOptions = {
+    method: 'PATCH',
+    headers: maskedHeaders,
+    body: bodyJson,
+  };
+  const expectedFetch = `const response = await fetch(${JSON.stringify(config.url)}, ${JSON.stringify(fetchOptions, null, 2)});\nconst data = await response.json();\nconsole.log(data);`;
+  const expectedPython = `import requests\n\nurl = ${JSON.stringify(config.url)}\nheaders = ${JSON.stringify(maskedHeaders, null, 4)}\njson_data = ${JSON.stringify(config.body, null, 4)}\nresponse = requests.patch(url, headers=headers, json=json_data)\nprint(response.status_code)\nprint(response.json())`;
+
+  expect(await runTool(page, 'Generate Code', input)).toBe(expectedCurl);
+  expect(
+    await runTool(page, 'Generate Code', input, {
+      target: 'JavaScript Fetch',
+    }),
+  ).toBe(expectedFetch);
+  expect(
+    await runTool(page, 'Generate Code', input, { target: 'Python Requests' }),
+  ).toBe(expectedPython);
+  const all = await runTool(page, 'Generate Code', input, {
+    target: 'All Snippets',
+  });
+  expect(all).toContain('# cURL\n' + expectedCurl);
+  expect(all).toContain('// JavaScript Fetch\n' + expectedFetch);
+  expect(all).toContain('# Python Requests\n' + expectedPython);
+  expect(all).not.toContain('secret_token_123');
+
+  // Basic credentials are UTF-8 encoded in every snippet, not btoa(latin1).
+  const basicInput = JSON.stringify({
+    url: 'https://api.devforge.local/v1/basic',
+    method: 'GET',
+    auth: { type: 'basic', username: 'café', password: 'sécret' },
+  });
+  const unmaskedBasic = `Basic ${Buffer.from('café:sécret', 'utf8').toString('base64')}`;
+  const maskedBasic = `Basic ${Buffer.from('café:••••••••', 'utf8').toString('base64')}`;
+  for (const target of [
+    'cURL Command',
+    'JavaScript Fetch',
+    'Python Requests',
+    'All Snippets',
+  ]) {
+    const output = await runTool(page, 'Generate Code', basicInput, {
+      target,
+      maskAuth: false,
+    });
+    expect(output, target).toContain(unmaskedBasic);
+  }
+  const maskedAll = await runTool(page, 'Generate Code', basicInput, {
+    target: 'All Snippets',
+    maskAuth: true,
+  });
+  expect(maskedAll).toContain(maskedBasic);
+  expect(maskedAll).not.toContain('sécret');
+
+  const finalInput = JSON.stringify({
+    url: 'https://api.devforge.local/v1/items',
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    auth: { type: 'bearer', token: 'devforge_jwt_token_sample_12345' },
+    body: { name: 'DevForge Microservice', environment: 'production' },
+  });
+  const finalExpected = [
+    'curl -X POST',
+    "-H 'Content-Type: application/json'",
+    "-H 'Authorization: Bearer ••••••••'",
+    '-d \'{"name":"DevForge Microservice","environment":"production"}\'',
+    "'https://api.devforge.local/v1/items'",
+  ].join(' \\\n  ');
+  expect(
+    await runTool(page, 'Generate Code', finalInput, {
+      target: 'cURL Command',
+      maskAuth: true,
+    }),
+  ).toBe(finalExpected);
+
+  await expectFailure(page, 'Generate Code', '{not json');
+  expect(
+    await runTool(page, 'Generate Code', finalInput, {
+      target: 'cURL Command',
+      maskAuth: true,
+    }),
+  ).toBe(finalExpected);
+
+  await expectClipboard(context, page, finalExpected);
+  await expectDownload(page, 'http-request-builder-export.txt', finalExpected);
+  await verifyCommonWorkspace(page, 'http-request-builder', {
+    action: 'Generate Code',
+    input: finalInput,
+    defaults: { target: 'cURL Command', maskAuth: true },
+    alternateOptions: { target: 'Python Requests' },
+    expected: finalExpected,
+    filename: 'http-request-builder-export.txt',
+  });
+  await expectLocalOnly(page, requests);
+  expect(errors).toEqual([]);
+});
