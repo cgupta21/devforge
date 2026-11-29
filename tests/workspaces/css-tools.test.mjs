@@ -188,3 +188,67 @@ test('box-shadow renders and exports the configured layers in their displayed or
   );
   expect(errors).toEqual([]);
 });
+
+test('border-radius applies four-corner, linked and elliptical CSS', async (test) => {
+  const { page, context, errors } = await openWorkspace(
+    test,
+    session,
+    'border-radius',
+  );
+  const workspace = page.locator('#interactive-container');
+  const shape = workspace.locator('.radius-preview-box');
+  const value = (name) =>
+    workspace.getByRole('spinbutton', { name: name + ' numeric value' });
+  const button = (name) => workspace.getByRole('button', { name, exact: true });
+  const output = workspace.locator('.qr-svg-source code');
+  await expect(shape).toHaveCSS('border-top-left-radius', '16px', {
+    timeout: 2000,
+  });
+  await expect(shape).toHaveCSS('background-color', 'rgb(163, 28, 27)');
+  await value('Top Left').fill('35');
+  await value('Bottom Right').fill('6');
+  await expect(output).toHaveText('border-radius: 35px 16px 6px;');
+  await expect(shape).toHaveCSS('border-bottom-right-radius', '6px');
+  await expect(shape).toHaveCSS('border-bottom-left-radius', '16px');
+  await value('Bottom Left').fill('11');
+  await expect(output).toHaveText('border-radius: 35px 16px 6px 11px;');
+  const link = workspace.getByRole('checkbox', { name: 'Link corners' });
+  await link.check();
+  await value('Top Right').fill('22');
+  await expect(value('Bottom Left')).toHaveValue('22');
+  await expect(output).toHaveText('border-radius: 22px;');
+  await link.uncheck();
+  await workspace.getByLabel('Unit').selectOption('%');
+  await workspace.getByRole('checkbox', { name: 'Elliptical corners' }).check();
+  await value('Top Left vertical').fill('40');
+  await expect(shape).toHaveCSS('border-top-left-radius', '22% 40%');
+  const format = workspace.getByLabel('Output Format');
+  await format.selectOption('Full CSS class');
+  const rule =
+    '.devforge-radius {\n  border-radius: 22% 22% 22% 22% / 40% 24% 24% 24%;\n}';
+  expect(await output.textContent()).toBe(rule);
+  const pending = page.waitForEvent('download');
+  await button('Download CSS').click();
+  expect(await readFile(await (await pending).path(), 'utf8')).toBe(rule);
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await button('Copy CSS').click();
+    await expect(workspace.getByRole('status')).toHaveText(
+      'Copied CSS to clipboard.',
+    );
+    expect(
+      (await page.evaluate(() => navigator.clipboard.readText())).replaceAll(
+        '\r\n',
+        '\n',
+      ),
+    ).toBe(rule);
+  }
+  await verifyLayouts(page, 'border-radius');
+  await value('Top Left').fill('-1');
+  await expect(workspace.getByRole('status')).toContainText('nonnegative');
+  await expect(button('Copy CSS')).toBeDisabled();
+  await button('Reset Defaults').click();
+  await expect(workspace.getByLabel('Unit')).toHaveValue('px');
+  await expect(output).toHaveText('border-radius: 16px;');
+  expect(errors).toEqual([]);
+});

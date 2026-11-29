@@ -22,7 +22,10 @@ import {
   buildBoxShadowCss,
   formatBoxShadowCss,
 } from '../../tools/css/box-shadow.js';
-import { buildBorderRadiusCss } from '../../tools/css/border-radius.js';
+import {
+  borderRadiusTool,
+  buildBorderRadiusCss,
+} from '../../tools/css/border-radius.js';
 import {
   buildFlexboxCss,
   DEFAULT_FLEX_CONFIG,
@@ -984,92 +987,188 @@ export function mountVisualTool(
 
   // 4. Border Radius Generator
   else if (tool.id === 'border-radius') {
-    let tl = 16,
-      tr = 16,
-      br = 16,
-      bl = 16;
-    let unit = 'px';
+    wrapper.classList.add('radius-workspace');
+    const defaults = {
+      tl: 16,
+      tr: 16,
+      br: 16,
+      bl: 16,
+      vTL: 24,
+      vTR: 24,
+      vBR: 24,
+      vBL: 24,
+    };
+    let config = { ...defaults, unit: 'px', elliptical: false };
+    let outputRule = 'Property only';
+    let revision = 0;
 
-    const box = document.createElement('div');
-    box.className = 'radius-preview-box';
-    box.style.cssText = `width:160px;height:160px;background:var(--crimson);border:2px solid var(--accent);margin:24px auto;`;
-    previewCol.appendChild(box);
+    previewCol.innerHTML = `
+      <div class="radius-preview-box" aria-label="Border radius preview"></div>
+      <pre class="qr-svg-source"><code></code></pre>
+      <div class="qr-status" role="status"></div>
+      <div class="qr-actions">
+        <button type="button" class="primary radius-copy">Copy CSS</button>
+        <button type="button" class="btn-secondary radius-download">Download CSS</button>
+        <button type="button" class="btn-secondary radius-reset">Reset Defaults</button>
+      </div>`;
+    const box = previewCol.querySelector('.radius-preview-box');
+    const output = previewCol.querySelector('code');
+    const status = previewCol.querySelector('[role="status"]');
+    const copy = previewCol.querySelector('.radius-copy');
+    const download = previewCol.querySelector('.radius-download');
+    const fields = {};
 
-    const updateRadius = () => {
-      const radiusVal = buildBorderRadiusCss({
-        topLeft: tl,
-        topRight: tr,
-        bottomRight: br,
-        bottomLeft: bl,
-        unit,
-      });
-      box.style.borderRadius = radiusVal;
-      syncOutput(`border-radius: ${radiusVal};`, {
-        topLeft: tl,
-        topRight: tr,
-        bottomRight: br,
-        bottomLeft: bl,
-        unit,
-      });
+    const update = () => {
+      revision++;
+      const keys = config.elliptical
+        ? Object.keys(defaults)
+        : Object.keys(defaults).slice(0, 4);
+      const valid = keys.every(
+        (key) => Number.isFinite(config[key]) && config[key] >= 0,
+      );
+      const values = {
+        ...config,
+        hTL: config.tl,
+        hTR: config.tr,
+        hBR: config.br,
+        hBL: config.bl,
+      };
+      box.style.borderRadius = valid ? buildBorderRadiusCss(values) : '';
+      output.textContent = valid
+        ? borderRadiusTool.run(JSON.stringify(values), 'Generate CSS', {
+            outputRule,
+          })
+        : '';
+      copy.disabled = download.disabled = !valid;
+      status.className = valid ? 'qr-status' : 'qr-status is-error';
+      status.textContent = valid
+        ? 'CSS ready.'
+        : 'Enter nonnegative corner values.';
     };
 
-    controlsCol.appendChild(
-      createSliderControl({
-        id: 'tl',
-        label: 'Top Left',
+    const addCheck = (text, onChange) => {
+      const label = document.createElement('label');
+      label.className = 'pw-check-item';
+      const check = document.createElement('input');
+      check.type = 'checkbox';
+      check.onchange = onChange;
+      label.append(check, text);
+      controlsCol.append(label);
+      return check;
+    };
+    const link = addCheck('Link corners', () => {
+      if (link.checked) {
+        setCorner('tl', config.tl);
+        if (config.elliptical) setCorner('vTL', config.vTL);
+      }
+    });
+    const elliptical = addCheck('Elliptical corners', () => {
+      config.elliptical = elliptical.checked;
+      for (const key of Object.keys(defaults).slice(4))
+        fields[key].hidden = !config.elliptical;
+      if (config.elliptical && link.checked) setCorner('vTL', config.vTL);
+      else update();
+    });
+    const unitControl = createSelectControl({
+      id: 'radius-unit',
+      label: 'Unit',
+      options: [
+        { value: 'px', label: 'Pixels' },
+        { value: '%', label: 'Percent' },
+      ],
+      value: 'px',
+      onChange: (unit) => {
+        config.unit = unit;
+        update();
+      },
+    });
+    controlsCol.append(unitControl);
+
+    function setCorner(key, value) {
+      const siblings = Object.keys(defaults).filter(
+        (name) => name.startsWith('v') === key.startsWith('v'),
+      );
+      for (const corner of link.checked ? siblings : [key]) {
+        config[corner] = value;
+        if (corner !== key && Number.isFinite(value) && value >= 0) {
+          for (const input of fields[corner].querySelectorAll('input'))
+            input.value = String(value);
+        }
+      }
+      update();
+    }
+
+    for (const [key, label] of [
+      ['tl', 'Top Left'],
+      ['tr', 'Top Right'],
+      ['br', 'Bottom Right'],
+      ['bl', 'Bottom Left'],
+      ['vTL', 'Top Left vertical'],
+      ['vTR', 'Top Right vertical'],
+      ['vBR', 'Bottom Right vertical'],
+      ['vBL', 'Bottom Left vertical'],
+    ]) {
+      const field = createSliderControl({
+        id: 'radius-' + key,
+        label,
         min: 0,
         max: 100,
-        value: tl,
-        unit: 'px',
-        onChange: (v) => {
-          tl = v;
-          updateRadius();
-        },
-      }),
-    );
-    controlsCol.appendChild(
-      createSliderControl({
-        id: 'tr',
-        label: 'Top Right',
-        min: 0,
-        max: 100,
-        value: tr,
-        unit: 'px',
-        onChange: (v) => {
-          tr = v;
-          updateRadius();
-        },
-      }),
-    );
-    controlsCol.appendChild(
-      createSliderControl({
-        id: 'br',
-        label: 'Bottom Right',
-        min: 0,
-        max: 100,
-        value: br,
-        unit: 'px',
-        onChange: (v) => {
-          br = v;
-          updateRadius();
-        },
-      }),
-    );
-    controlsCol.appendChild(
-      createSliderControl({
-        id: 'bl',
-        label: 'Bottom Left',
-        min: 0,
-        max: 100,
-        value: bl,
-        unit: 'px',
-        onChange: (v) => {
-          bl = v;
-          updateRadius();
-        },
-      }),
-    );
-    updateRadius();
+        value: config[key],
+        onChange: (value) => setCorner(key, value),
+      });
+      const number = field.querySelector('input[type="number"]');
+      number.addEventListener('input', () => {
+        if (!number.value) setCorner(key, NaN);
+      });
+      field.hidden = key.startsWith('v');
+      fields[key] = field;
+      controlsCol.append(field);
+    }
+
+    const format = createSelectControl({
+      id: 'radius-format',
+      label: 'Output Format',
+      options: ['Property only', 'Full CSS class'].map((value) => ({
+        value,
+        label: value,
+      })),
+      value: outputRule,
+      onChange: (value) => {
+        outputRule = value;
+        update();
+      },
+    });
+    controlsCol.append(format);
+
+    copy.onclick = async () => {
+      const request = revision;
+      const copied = await copyToClipboard(output.textContent);
+      if (request !== revision || !container.isConnected) return;
+      status.className = copied ? 'qr-status is-success' : 'qr-status is-error';
+      status.textContent = copied
+        ? 'Copied CSS to clipboard.'
+        : 'Unable to copy CSS.';
+    };
+    download.onclick = () =>
+      downloadFile(
+        'devforge-radius.css',
+        output.textContent,
+        'text/css;charset=utf-8',
+      );
+    previewCol.querySelector('.radius-reset').onclick = () => {
+      config = { ...defaults, unit: 'px', elliptical: false };
+      outputRule = 'Property only';
+      link.checked = elliptical.checked = false;
+      unitControl.querySelector('select').value = config.unit;
+      format.querySelector('select').value = outputRule;
+      for (const [key, field] of Object.entries(fields)) {
+        field.hidden = key.startsWith('v');
+        for (const input of field.querySelectorAll('input'))
+          input.value = String(config[key]);
+      }
+      update();
+    };
+    update();
   }
 
   // 5. Flexbox Playground

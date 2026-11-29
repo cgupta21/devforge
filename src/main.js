@@ -552,6 +552,7 @@ function openTool(t) {
     'uuid',
     'css-gradient',
     'box-shadow',
+    'border-radius',
   ].includes(t.id);
 
   const actionButtons = t.actions
@@ -824,7 +825,6 @@ ${
   });
 
   const customVisualGenerators = [
-    'border-radius',
     'flexbox-playground',
     'cubic-bezier',
     'css-grid',

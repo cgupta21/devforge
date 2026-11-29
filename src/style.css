@@ -3040,8 +3040,16 @@ footer {
   gap: 10px;
 }
 
-.gradient-workspace [hidden] {
+:is(.gradient-workspace, .radius-workspace) [hidden] {
   display: none;
+}
+
+.radius-preview-box {
+  width: min(160px, 100%);
+  aspect-ratio: 1;
+  margin: 24px auto;
+  background: var(--red);
+  border: 2px solid var(--bright);
 }
 
 .shadow-preview-canvas {
@@ -3457,7 +3465,8 @@ footer {
     .number-workspace,
     .lorem-workspace,
     .uuid-workspace,
-    .gradient-workspace
+    .gradient-workspace,
+    .radius-workspace
   )
   :is(
     .visual-preview-col,
@@ -3478,7 +3487,8 @@ footer {
     .number-workspace,
     .lorem-workspace,
     .uuid-workspace,
-    .gradient-workspace
+    .gradient-workspace,
+    .radius-workspace
   )
   .qr-status.is-success {
   color: #17653a;
@@ -3493,7 +3503,8 @@ footer {
     .number-workspace,
     .lorem-workspace,
     .uuid-workspace,
-    .gradient-workspace
+    .gradient-workspace,
+    .radius-workspace
   )
   .qr-status.is-error {
   color: var(--red);
