@@ -444,3 +444,67 @@ test('hex encodes exact UTF-8 bytes with case and separator options', async (t) 
   });
   expect(errors).toEqual([]);
 });
+
+test('binary maps labels to byte conversions and honors separators', async (t) => {
+  const { page, context, errors } = await openWorkspace(t, session, 'binary');
+  const separator = { Space: ' ', None: '', Comma: ',', Hyphen: '-' };
+  const binaryExpected = (text, option = 'Space') =>
+    Array.from(Buffer.from(text, 'utf8'), (byte) =>
+      byte.toString(2).padStart(8, '0'),
+    ).join(separator[option]);
+
+  expect(binaryExpected('A')).toBe('01000001');
+  expect(binaryExpected('Hi', 'None')).toBe('0100100001101001');
+  expect(await runTool(page, 'Encode', 'A', { separator: 'Space' })).toBe(
+    '01000001',
+  );
+  expect(await runTool(page, 'Encode', 'Hi', { separator: 'None' })).toBe(
+    '0100100001101001',
+  );
+  expect(await runTool(page, 'Encode', 'Hi', { separator: 'Comma' })).toBe(
+    '01001000,01101001',
+  );
+  expect(await runTool(page, 'Encode', 'Hi', { separator: 'Hyphen' })).toBe(
+    '01001000-01101001',
+  );
+  expect(await runTool(page, 'Encode', '🔥', { separator: 'Space' })).toBe(
+    '11110000 10011111 10010100 10100101',
+  );
+
+  expect(await runTool(page, 'Decode', '01001000 01101001')).toBe('Hi');
+  expect(await runTool(page, 'Decode', '01001000,01101001')).toBe('Hi');
+  expect(await runTool(page, 'Decode', '01001000-01101001')).toBe('Hi');
+  expect(
+    await runTool(page, 'Decode', '11110000 10011111 10010100 10100101'),
+  ).toBe('🔥');
+
+  await expectFailure(page, 'Encode', '   ', { separator: 'Space' });
+  await expectFailure(page, 'Decode', '0100');
+  await expectFailure(page, 'Decode', '01000002');
+
+  const finalInput = 'a b\tc\nd';
+  const finalExpected = binaryExpected(finalInput);
+  expect(finalExpected).toBe(
+    '01100001 00100000 01100010 00001001 01100011 00001010 01100100',
+  );
+  expect(
+    await runTool(page, 'Encode', finalInput, { separator: 'Space' }),
+  ).toBe(finalExpected);
+  expect(await runTool(page, 'Decode', finalExpected)).toBe(finalInput);
+  expect(
+    await runTool(page, 'Encode', finalInput, { separator: 'Space' }),
+  ).toBe(finalExpected);
+
+  await expectClipboard(context, page, finalExpected);
+  await expectDownload(page, 'binary-export.txt', finalExpected);
+  await verifyCommonWorkspace(page, 'binary', {
+    action: 'Encode',
+    input: finalInput,
+    options: { separator: 'Space' },
+    defaults: { separator: 'Space' },
+    alternateOptions: { separator: 'None' },
+    expected: finalExpected,
+    filename: 'binary-export.txt',
+  });
+  expect(errors).toEqual([]);
+});
