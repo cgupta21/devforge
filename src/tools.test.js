@@ -591,23 +591,307 @@ test('Tool 34: Unix Timestamp (seconds, ISO, invalid)', () => {
   );
 });
 
-test('Tool 35: Regex Tester (valid matches, syntax error, safety limits)', () => {
-  const res = JSON.parse(
-    run(
-      'regex',
-      JSON.stringify({
-        pattern: '\\d+',
-        flags: 'g',
-        text: 'Item 42 and 99',
-      }),
-    ),
-  );
-  assert.equal(res.length, 2);
-  assert.equal(res[0].match, '42');
+test('Tool 35: Regex Tester (flags, captures, replacement, assertions and bounded execution)', () => {
+  const regexRun = (config, action = 'Test Regex', options = {}) =>
+    JSON.parse(
+      run(
+        'regex',
+        typeof config === 'string' ? config : JSON.stringify(config),
+        action,
+        options,
+      ),
+    );
 
-  assert.throws(() => run('regex', '{"pattern": "(", "text": "abc"}'));
-  assert.throws(() =>
-    run('regex', JSON.stringify({ pattern: 'a'.repeat(350), text: 'abc' })),
+  const basic = regexRun({
+    pattern: '\\d+',
+    flags: 'g',
+    text: 'Item 42 and 99',
+  });
+  assert.deepEqual(basic, {
+    operation: 'test',
+    pattern: '\\d+',
+    flags: 'g',
+    maxMatches: 100,
+    matchCount: 2,
+    truncated: false,
+    matches: [
+      { match: '42', index: 5, captures: [], named: null },
+      { match: '99', index: 12, captures: [], named: null },
+    ],
+  });
+
+  const groups = regexRun({
+    pattern: '(\\w+)@(\\w+\\.com)',
+    flags: 'gi',
+    text: 'Mail Ada@devforge.com and BOB@EXAMPLE.COM',
+  });
+  assert.deepEqual(
+    groups.matches.map(({ match, index, captures }) => ({
+      match,
+      index,
+      captures,
+    })),
+    [
+      {
+        match: 'Ada@devforge.com',
+        index: 5,
+        captures: ['Ada', 'devforge.com'],
+      },
+      {
+        match: 'BOB@EXAMPLE.COM',
+        index: 26,
+        captures: ['BOB', 'EXAMPLE.COM'],
+      },
+    ],
+  );
+
+  const named = regexRun({
+    pattern: '(?<user>\\w+)@(?<domain>example\\.com)',
+    flags: 'g',
+    text: 'ada@example.com, grace@example.com',
+  });
+  assert.deepEqual(named.matches[0].named, {
+    user: 'ada',
+    domain: 'example.com',
+  });
+  assert.deepEqual(named.matches[1].named, {
+    user: 'grace',
+    domain: 'example.com',
+  });
+  assert.equal(named.matches[1].index, 17);
+
+  const emoji = regexRun({
+    pattern: '\\u{1F680}',
+    flags: 'gu',
+    text: '🚀 launch 🚀',
+  });
+  assert.deepEqual(emoji.matches, [
+    { match: '🚀', index: 0, captures: [], named: null },
+    { match: '🚀', index: 10, captures: [], named: null },
+  ]);
+
+  const multiline = regexRun({
+    pattern: '^DevForge$',
+    flags: 'gm',
+    text: 'other\nDevForge\nmore',
+  });
+  assert.deepEqual(multiline.matches, [
+    { match: 'DevForge', index: 6, captures: [], named: null },
+  ]);
+
+  const dotall = regexRun({ pattern: 'a.b', flags: 's', text: 'a\nb' });
+  assert.equal(dotall.matchCount, 1);
+  assert.equal(dotall.matches[0].match, 'a\nb');
+  const noDotall = regexRun({ pattern: 'a.b', flags: '', text: 'a\nb' });
+  assert.deepEqual(noDotall.matches, []);
+
+  const sticky = regexRun({ pattern: '\\d+', flags: 'y', text: '42 7' });
+  assert.deepEqual(sticky.matches, [
+    { match: '42', index: 0, captures: [], named: null },
+  ]);
+
+  const escaped = regexRun({ pattern: 'a\\.b', flags: 'g', text: 'a.b axb' });
+  assert.deepEqual(escaped.matches, [
+    { match: 'a.b', index: 0, captures: [], named: null },
+  ]);
+  const whitespace = regexRun({
+    pattern: '\\s+',
+    flags: 'g',
+    text: 'a \t\n b',
+  });
+  assert.deepEqual(
+    whitespace.matches.map((m) => m.match),
+    [' \t\n '],
+  );
+  const special = regexRun({
+    pattern: '[.*?+\\[\\]{}()]+',
+    flags: 'g',
+    text: 'x.*?+[]{}()y',
+  });
+  assert.equal(special.matches[0].match, '.*?+[]{}()');
+
+  const zeroLength = regexRun({ pattern: 'a*', flags: 'g', text: 'baab' });
+  assert.deepEqual(
+    zeroLength.matches.map(({ match, index }) => ({ match, index })),
+    [
+      { match: '', index: 0 },
+      { match: 'aa', index: 1 },
+      { match: '', index: 3 },
+      { match: '', index: 4 },
+    ],
+  );
+  assert.equal(zeroLength.truncated, false);
+
+  const limited = regexRun(
+    { pattern: 'a', flags: 'g', text: 'aaaaa' },
+    'Test Regex',
+    { maxMatches: '2' },
+  );
+  assert.deepEqual(limited, {
+    operation: 'test',
+    pattern: 'a',
+    flags: 'g',
+    maxMatches: 2,
+    matchCount: 2,
+    truncated: true,
+    matches: [
+      { match: 'a', index: 0, captures: [], named: null },
+      { match: 'a', index: 1, captures: [], named: null },
+    ],
+  });
+
+  assert.deepEqual(
+    regexRun(
+      {
+        pattern: '(\\w+)@(\\w+\\.com)',
+        flags: 'g',
+        text: 'Ada@devforge.com and bob@example.com',
+        replacement: '[$2 | $1]',
+      },
+      'Replace Matches',
+    ),
+    {
+      operation: 'replace',
+      pattern: '(\\w+)@(\\w+\\.com)',
+      flags: 'g',
+      replacement: '[$2 | $1]',
+      result: '[devforge.com | Ada] and [example.com | bob]',
+    },
+  );
+  assert.equal(
+    regexRun(
+      { pattern: 'cat', flags: '', text: 'cat cat', replacement: 'dog' },
+      'Replace Matches',
+    ).result,
+    'dog cat',
+  );
+  assert.equal(
+    regexRun(
+      {
+        pattern: '(?<year>\\d{4})-(?<month>\\d{2})',
+        flags: 'g',
+        text: '2026-11',
+        replacement: '$<month>/$<year>',
+      },
+      'Replace Matches',
+    ).result,
+    '11/2026',
+  );
+  assert.equal(
+    regexRun(
+      { pattern: 'cat', flags: 'g', text: 'cat cat', replacement: '[$&$$]' },
+      'Replace Matches',
+    ).result,
+    '[cat$] [cat$]',
+  );
+
+  const assertion = {
+    pattern: '\\d+',
+    flags: 'g',
+    text: 'Item 42 and 99',
+  };
+  const passed = regexRun(
+    { ...assertion, expect: { count: 2, matches: ['42', '99'] } },
+    'Assert Matches',
+  );
+  assert.equal(passed.assertion.status, 'passed');
+  assert.deepEqual(passed.assertion.checks, { count: true, matches: true });
+  assert.deepEqual(passed.actualMatches, ['42', '99']);
+  const failedCount = regexRun(
+    { ...assertion, expect: { count: 3 } },
+    'Assert Matches',
+  );
+  assert.equal(failedCount.assertion.status, 'failed');
+  assert.deepEqual(failedCount.assertion.checks, {
+    count: false,
+    matches: null,
+  });
+  const failedMatches = regexRun(
+    { ...assertion, expect: { matches: ['42'] } },
+    'Assert Matches',
+  );
+  assert.equal(failedMatches.assertion.status, 'failed');
+  assert.deepEqual(failedMatches.assertion.checks, {
+    count: null,
+    matches: false,
+  });
+  const noMatches = regexRun(
+    { pattern: '\\d+', flags: 'g', text: 'none', expect: { count: 0 } },
+    'Assert Matches',
+  );
+  assert.equal(noMatches.assertion.status, 'passed');
+  assert.equal(noMatches.actualCount, 0);
+
+  assert.equal(regexRun({ pattern: 'a'.repeat(300), text: 'b' }).matchCount, 0);
+  assert.equal(
+    regexRun({ pattern: 'zzz', text: 'a'.repeat(10000) }).matchCount,
+    0,
+  );
+  const configText = JSON.stringify(assertion);
+  assert.equal(
+    run('regex', configText, 'Test Regex'),
+    run('regex', configText, 'Test Regex'),
+  );
+
+  for (const input of [
+    '',
+    '{',
+    '[]',
+    JSON.stringify({ pattern: 'a' }),
+    JSON.stringify({ text: 'a' }),
+    JSON.stringify({ pattern: 1, text: 'a' }),
+    JSON.stringify({ pattern: 'a', text: 1 }),
+    JSON.stringify({ pattern: 'a', text: 'a', flags: 42 }),
+    JSON.stringify({ pattern: 'a', text: 'a', flags: 'z' }),
+    JSON.stringify({ pattern: 'a', text: 'a', flags: 'gg' }),
+    JSON.stringify({ pattern: 'a'.repeat(301), text: 'a' }),
+    JSON.stringify({ pattern: 'a', text: 'a'.repeat(10001) }),
+  ]) {
+    assert.throws(() => run('regex', input), /Invalid configuration/);
+  }
+  for (const maxMatches of [0, 501, 'many', 1.5]) {
+    assert.throws(
+      () =>
+        run('regex', JSON.stringify(assertion), 'Test Regex', { maxMatches }),
+      /Invalid configuration/,
+    );
+  }
+  assert.throws(
+    () => run('regex', JSON.stringify(assertion), 'Unknown Action'),
+    /Invalid configuration/,
+  );
+  assert.throws(
+    () =>
+      run(
+        'regex',
+        JSON.stringify({ pattern: 'a', text: 'aaa' }),
+        'Replace Matches',
+      ),
+    /Invalid configuration/,
+  );
+  assert.throws(
+    () =>
+      run(
+        'regex',
+        JSON.stringify({ pattern: 'a', text: 'aaa', replacement: 5 }),
+        'Replace Matches',
+      ),
+    /Invalid configuration/,
+  );
+  for (const expect of [undefined, {}, { count: -1 }, { matches: 'a' }]) {
+    assert.throws(
+      () =>
+        run(
+          'regex',
+          JSON.stringify({ pattern: 'a', text: 'aaa', expect }),
+          'Assert Matches',
+        ),
+      /Invalid configuration/,
+    );
+  }
+  assert.throws(
+    () => run('regex', '{"pattern":"(","text":"abc"}'),
+    /Invalid regular expression/,
   );
 });
 

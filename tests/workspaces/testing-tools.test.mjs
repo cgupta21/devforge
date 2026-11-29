@@ -1017,3 +1017,302 @@ test('QR Code Reader decodes imported images and data URLs locally', async (t) =
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await verifyWorkspaceLayouts(page, 'qr-reader', browserName);
 });
+
+test('Regex Tester isolates execution and reports matches, replacements and assertions', async (t) => {
+  const { page, context, errors } = await openWorkspace(t, session, 'regex');
+  const requests = watchRequests(page);
+  const normalize = (value) => value.replace(/\r\n/g, '\n');
+  const jsonText = (value) => JSON.stringify(value, null, 2);
+  const runRegex = async (
+    action,
+    config,
+    options = {},
+    statusText = 'Completed',
+  ) => {
+    await page
+      .locator('#input')
+      .fill(typeof config === 'string' ? config : JSON.stringify(config));
+    await setOptions(page, options);
+    await page.locator(`button.run[data-action="${action}"]`).click();
+    await expect(page.locator('#status')).toContainText(statusText, {
+      timeout: 15000,
+    });
+    return normalize(await page.locator('#output').inputValue());
+  };
+
+  expect(
+    await page
+      .locator('button.run')
+      .evaluateAll((buttons) => buttons.map((button) => button.dataset.action)),
+  ).toEqual(['Test Regex', 'Replace Matches', 'Assert Matches']);
+  await expect(page.locator('#opt-maxMatches')).toHaveValue('100');
+  expect(
+    await page.locator('#opt-maxMatches option').allTextContents(),
+  ).toEqual(['25', '50', '100', '200']);
+  await expect(page.getByLabel('Max Matches')).toBeVisible();
+  await expect(page.locator('#reset')).toHaveCount(1);
+
+  const basicConfig = { pattern: '\\d+', flags: 'g', text: 'Item 42 and 99' };
+  const basicExpected = {
+    operation: 'test',
+    pattern: '\\d+',
+    flags: 'g',
+    maxMatches: 100,
+    matchCount: 2,
+    truncated: false,
+    matches: [
+      { match: '42', index: 5, captures: [], named: null },
+      { match: '99', index: 12, captures: [], named: null },
+    ],
+  };
+  const basicOutput = await runRegex('Test Regex', basicConfig);
+  expect(basicOutput).toBe(jsonText(basicExpected));
+  expect(JSON.parse(basicOutput)).toEqual(basicExpected);
+  expect(await runRegex('Test Regex', basicConfig)).toBe(
+    jsonText(basicExpected),
+  );
+  await expect(page.locator('#interactive-container')).toBeVisible();
+  await expect(page.locator('#interactive-container')).toContainText(
+    'Structured Result',
+  );
+  await expect(page.locator('#interactive-container')).toContainText('42');
+
+  const groups = JSON.parse(
+    await runRegex('Test Regex', {
+      pattern: '(\\w+)@(\\w+\\.com)',
+      flags: 'gi',
+      text: 'Mail Ada@devforge.com and BOB@EXAMPLE.COM',
+    }),
+  );
+  expect(
+    groups.matches.map(({ match, index, captures }) => ({
+      match,
+      index,
+      captures,
+    })),
+  ).toEqual([
+    {
+      match: 'Ada@devforge.com',
+      index: 5,
+      captures: ['Ada', 'devforge.com'],
+    },
+    {
+      match: 'BOB@EXAMPLE.COM',
+      index: 26,
+      captures: ['BOB', 'EXAMPLE.COM'],
+    },
+  ]);
+
+  const named = JSON.parse(
+    await runRegex('Test Regex', {
+      pattern: '(?<user>\\w+)@(?<domain>example\\.com)',
+      flags: 'g',
+      text: 'ada@example.com, grace@example.com',
+    }),
+  );
+  expect(named.matches[0].named).toEqual({
+    user: 'ada',
+    domain: 'example.com',
+  });
+  expect(named.matches[1].named).toEqual({
+    user: 'grace',
+    domain: 'example.com',
+  });
+
+  const emoji = JSON.parse(
+    await runRegex('Test Regex', {
+      pattern: '\\u{1F680}',
+      flags: 'gu',
+      text: '🚀 launch 🚀',
+    }),
+  );
+  expect(emoji.matches).toEqual([
+    { match: '🚀', index: 0, captures: [], named: null },
+    { match: '🚀', index: 10, captures: [], named: null },
+  ]);
+
+  const multiline = JSON.parse(
+    await runRegex('Test Regex', {
+      pattern: '^DevForge$',
+      flags: 'gm',
+      text: 'other\nDevForge\nmore',
+    }),
+  );
+  expect(multiline.matches).toEqual([
+    { match: 'DevForge', index: 6, captures: [], named: null },
+  ]);
+  const dotall = JSON.parse(
+    await runRegex('Test Regex', {
+      pattern: 'a.b',
+      flags: 's',
+      text: 'a\nb',
+    }),
+  );
+  expect(dotall.matches[0].match).toBe('a\nb');
+  const sticky = JSON.parse(
+    await runRegex('Test Regex', {
+      pattern: '\\d+',
+      flags: 'y',
+      text: '42 7',
+    }),
+  );
+  expect(sticky.matchCount).toBe(1);
+  expect(sticky.matches[0].match).toBe('42');
+  const zeroLength = JSON.parse(
+    await runRegex('Test Regex', {
+      pattern: 'a*',
+      flags: 'g',
+      text: 'baab',
+    }),
+  );
+  expect(
+    zeroLength.matches.map(({ match, index }) => ({ match, index })),
+  ).toEqual([
+    { match: '', index: 0 },
+    { match: 'aa', index: 1 },
+    { match: '', index: 3 },
+    { match: '', index: 4 },
+  ]);
+
+  const limitedOutput = await runRegex(
+    'Test Regex',
+    { pattern: 'a', flags: 'g', text: 'a'.repeat(30) },
+    { maxMatches: '25' },
+  );
+  const limited = JSON.parse(limitedOutput);
+  expect(limited.maxMatches).toBe(25);
+  expect(limited.matchCount).toBe(25);
+  expect(limited.truncated).toBe(true);
+  await setOptions(page, { maxMatches: '100' });
+
+  expect(
+    await runRegex('Replace Matches', {
+      pattern: '(\\w+)@(\\w+\\.com)',
+      flags: 'g',
+      text: 'Ada@devforge.com and bob@example.com',
+      replacement: '[$2 | $1]',
+    }),
+  ).toBe(
+    jsonText({
+      operation: 'replace',
+      pattern: '(\\w+)@(\\w+\\.com)',
+      flags: 'g',
+      replacement: '[$2 | $1]',
+      result: '[devforge.com | Ada] and [example.com | bob]',
+    }),
+  );
+  const firstOnly = JSON.parse(
+    await runRegex('Replace Matches', {
+      pattern: 'cat',
+      flags: '',
+      text: 'cat cat',
+      replacement: 'dog',
+    }),
+  );
+  expect(firstOnly.result).toBe('dog cat');
+  const namedReplace = JSON.parse(
+    await runRegex('Replace Matches', {
+      pattern: '(?<year>\\d{4})-(?<month>\\d{2})',
+      flags: 'g',
+      text: '2026-11',
+      replacement: '$<month>/$<year>',
+    }),
+  );
+  expect(namedReplace.result).toBe('11/2026');
+
+  const passedOutput = await runRegex(
+    'Assert Matches',
+    { ...basicConfig, expect: { count: 2, matches: ['42', '99'] } },
+    {},
+    'Assertion passed',
+  );
+  const passed = JSON.parse(passedOutput);
+  expect(passed.assertion).toEqual({
+    status: 'passed',
+    checks: { count: true, matches: true },
+  });
+  expect(passed.actualMatches).toEqual(['42', '99']);
+  await expect(page.locator('#interactive-container')).toContainText('passed');
+
+  const failedOutput = await runRegex(
+    'Assert Matches',
+    { ...basicConfig, expect: { count: 3 } },
+    {},
+    'Assertion failed',
+  );
+  const failed = JSON.parse(failedOutput);
+  expect(failed.assertion).toEqual({
+    status: 'failed',
+    checks: { count: false, matches: null },
+  });
+  await expect(page.locator('#status')).toHaveClass(/error/);
+
+  await expectFailure(page, 'Test Regex', { input: '' });
+  await expectFailure(page, 'Test Regex', { input: '{' });
+  await expectFailure(page, 'Test Regex', { input: '[]' });
+  await expectFailure(page, 'Test Regex', {
+    input: JSON.stringify({ pattern: 'a' }),
+  });
+  await expectFailure(page, 'Test Regex', {
+    input: JSON.stringify({ pattern: 'a', text: 'a', flags: 'gg' }),
+  });
+  await expectFailure(page, 'Test Regex', {
+    input: JSON.stringify({ pattern: '(', text: 'abc' }),
+  });
+  await expectFailure(page, 'Replace Matches', {
+    input: JSON.stringify({ pattern: 'a', text: 'aaa' }),
+  });
+  await expectFailure(page, 'Assert Matches', {
+    input: JSON.stringify({ pattern: 'a', text: 'aaa', expect: {} }),
+  });
+
+  await page.locator('#input').fill(
+    JSON.stringify({
+      pattern: '(a+)+$',
+      flags: '',
+      text: 'a'.repeat(34) + '!',
+    }),
+  );
+  await page.locator('button.run[data-action="Test Regex"]').click();
+  await expect(page.locator('#status')).toContainText(
+    'Operation exceeded the safety time limit.',
+    { timeout: 15000 },
+  );
+  await expect(page.locator('#output')).toHaveValue('');
+  expect(await runRegex('Test Regex', basicConfig)).toBe(
+    jsonText(basicExpected),
+  );
+
+  await page.locator('#input').fill('{"pattern":"x","flags":"","text":"y"}');
+  await expect(page.locator('#status')).toContainText(
+    'Input changed. Run the tool again.',
+  );
+  await expect(page.locator('#output')).toHaveValue('');
+  await runRegex('Test Regex', basicConfig);
+  await setOptions(page, { maxMatches: '25' });
+  await expect(page.locator('#status')).toContainText(
+    'Options changed. Run the tool again.',
+  );
+  await expect(page.locator('#output')).toHaveValue('');
+  await page.locator('#reset').click();
+  await expect(page.locator('#opt-maxMatches')).toHaveValue('100');
+  await expect(page.locator('#status')).toContainText('Defaults restored.');
+  await page.locator('#clear').click();
+  await expect(page.locator('#input')).toHaveValue('');
+  await expect(page.locator('#output')).toHaveValue('');
+
+  await page.locator('#example').click();
+  await expect(page.locator('#input')).toHaveValue(/Item 42 and 99/);
+  const finalOutput = normalize(
+    await runTool(page, 'Test Regex', {
+      input: await page.locator('#input').inputValue(),
+    }),
+  );
+  expect(finalOutput).toBe(jsonText(basicExpected));
+  await expectClipboard(context, page, finalOutput);
+  await expectDownload(page, 'regex-export.json', finalOutput);
+  await expectLocalOnly(page, requests);
+  expect(errors).toEqual([]);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await verifyWorkspaceLayouts(page, 'regex', browserName);
+});

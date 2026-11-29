@@ -1534,10 +1534,19 @@ export const allToolsMetadata = [
     name: 'Regex Tester',
     category: 'Testing',
     symbol: '.*',
-    desc: 'Test JavaScript regular expressions against input strings with match limits.',
-    actions: ['Test Regex'],
-    example: 'DevForge 2026',
-    options: [],
+    desc: 'Test JavaScript regular expressions in an isolated worker with real flags, captures, replacements and assertions.',
+    actions: ['Test Regex', 'Replace Matches', 'Assert Matches'],
+    example: '{"pattern":"\\\\d+","flags":"g","text":"Item 42 and 99"}',
+    options: [
+      {
+        id: 'maxMatches',
+        label: 'Max Matches',
+        type: 'select',
+        choices: ['25', '50', '100', '200'],
+        default: '100',
+        hint: 'Maximum matches returned or evaluated per run (1-500).',
+      },
+    ],
   },
 ];
 

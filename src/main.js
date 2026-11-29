@@ -1061,6 +1061,11 @@ function getOpInfo(toolId, action) {
   if (toolId === 'qr-reader') {
     return { type: 'decoding', inSymbol: 'QR ➔', outSymbol: '➔ TEXT' };
   }
+  if (toolId === 'regex') {
+    return action.includes('Assert')
+      ? { type: 'verification', inSymbol: '/ PATTERN /', outSymbol: '➔ CHECK' }
+      : { type: 'inspection', inSymbol: '/ PATTERN /', outSymbol: '➔ MATCHES' };
+  }
   if (toolId === 'env-editor') {
     return { type: 'processing', inSymbol: 'ENV ➔', outSymbol: '➔ CONFIG' };
   }
@@ -1298,7 +1303,7 @@ ${
     </div>
     <div class="editor-drop-zone">
       <div class="line-numbers" id="in-lines">1</div>
-      <textarea id="input" aria-label="Tool input" spellcheck="false" placeholder="${t.id === 'date-difference' ? 'Optional raw JSON with start/end, or two ISO dates…' : t.id === 'mime-inspector' ? 'Enter hex byte pairs, text:…, or import a binary file…' : t.id === 'cron-builder' ? 'Enter a five-field cron expression, for example 0 9 * * 1-5…' : t.id === 'mock-data-generator' ? 'Enter a JSON configuration with count, seed and schema…' : t.id === 'qr-reader' ? 'Import a QR image or paste a data:image URL…' : "Enter input data here or click 'Example' above…"}"></textarea>
+      <textarea id="input" aria-label="Tool input" spellcheck="false" placeholder="${t.id === 'date-difference' ? 'Optional raw JSON with start/end, or two ISO dates…' : t.id === 'mime-inspector' ? 'Enter hex byte pairs, text:…, or import a binary file…' : t.id === 'cron-builder' ? 'Enter a five-field cron expression, for example 0 9 * * 1-5…' : t.id === 'mock-data-generator' ? 'Enter a JSON configuration with count, seed and schema…' : t.id === 'qr-reader' ? 'Import a QR image or paste a data:image URL…' : t.id === 'regex' ? 'Enter a JSON configuration with pattern, flags and text…' : "Enter input data here or click 'Example' above…"}"></textarea>
     </div>
     ${secondaryHtml}
     <div class="editor-foot">
@@ -1853,7 +1858,8 @@ ${
       t.id === 'date-difference' ||
       t.id === 'mime-inspector' ||
       t.id === 'cron-builder' ||
-      t.id === 'qr-reader'
+      t.id === 'qr-reader' ||
+      t.id === 'regex'
     ) {
       ext = 'json';
       mime = 'application/json';
@@ -2020,12 +2026,18 @@ ${
           output.value = result;
           updateLineNumbers(output, outLines);
           updateStats(result, outCount);
-          status(
-            `Completed in ${meta?.timeMs || 0} ms.`,
-            'completed',
-            opInfo.type,
-            opInfo,
-          );
+          let completionMessage = `Completed in ${meta?.timeMs || 0} ms.`;
+          let completionState = 'completed';
+          try {
+            const assertion = JSON.parse(result)?.assertion;
+            if (assertion?.status === 'passed') {
+              completionMessage = `Assertion passed in ${meta?.timeMs || 0} ms.`;
+            } else if (assertion?.status === 'failed') {
+              completionMessage = `Assertion failed in ${meta?.timeMs || 0} ms.`;
+              completionState = 'error';
+            }
+          } catch {}
+          status(completionMessage, completionState, opInfo.type, opInfo);
 
           if (t.id === 'json-tree') {
             try {
@@ -2056,7 +2068,8 @@ ${
               (t.id === 'mime-inspector' ||
                 t.id === 'cron-builder' ||
                 t.id === 'mock-data-generator' ||
-                t.id === 'qr-reader'))
+                t.id === 'qr-reader' ||
+                t.id === 'regex'))
           ) {
             const hasSummary = renderStructuredSummary(
               interactiveContainer,
@@ -2070,8 +2083,17 @@ ${
 
       worker.onerror = (err) => {
         if (currentOp !== operation) return;
-        clearTimeout(timeout);
+        stop();
         const message = `Worker Error: ${err.message || 'Execution failed'}`;
+        if (usesStaleProtection)
+          clearWorkspaceResult(message, 'error', opInfo.type, opInfo);
+        else status(message, 'error', opInfo.type, opInfo);
+      };
+
+      worker.onmessageerror = () => {
+        if (currentOp !== operation) return;
+        stop();
+        const message = 'Worker Error: Result could not be transferred.';
         if (usesStaleProtection)
           clearWorkspaceResult(message, 'error', opInfo.type, opInfo);
         else status(message, 'error', opInfo.type, opInfo);
