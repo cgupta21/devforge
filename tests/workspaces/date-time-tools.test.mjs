@@ -296,3 +296,141 @@ test('Date & Time Converter maps epoch units, timezones and DST correctly', asyn
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await verifyWorkspaceLayouts(page, 'datetime-converter', browserName);
 });
+
+test('Date Difference Calculator rejects invalid calendar dates and computes UTC differences', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'date-difference',
+    { timezoneId: 'UTC' },
+  );
+  const requests = watchRequests(page);
+
+  await expect(page.locator('#opt-start')).toHaveValue('');
+  await expect(page.locator('#opt-end')).toHaveValue('');
+  await expect(page.locator('#opt-start')).toHaveAttribute(
+    'aria-label',
+    'Start Date',
+  );
+  await expect(page.locator('#opt-end')).toHaveAttribute(
+    'aria-label',
+    'End Date',
+  );
+  await expect(
+    page.locator('button.run[data-action="Calculate Difference"]'),
+  ).toHaveCount(1);
+  await expect(page.locator('#now')).toHaveCount(0);
+  await expect(page.locator('#reset')).toHaveCount(1);
+
+  await page.locator('#opt-start').fill('2000-01-01');
+  await expect(page.locator('#status')).toContainText(
+    'Options changed. Run the tool again.',
+  );
+  await expect(page.locator('#output')).toHaveValue('');
+  await expectStaleAndReset(page, { start: '', end: '' });
+
+  const leapOutput = await runTool(page, 'Calculate Difference', {
+    options: { start: '2024-02-28', end: '2024-03-01' },
+  });
+  const expectedLeap = JSON.stringify(
+    {
+      start: '2024-02-28T00:00:00.000Z',
+      end: '2024-03-01T00:00:00.000Z',
+      reversed: false,
+      elapsed: {
+        days: 2,
+        weeks: 0,
+        hours: 48,
+        minutes: 2880,
+        seconds: 172800,
+      },
+      calendar: {
+        calendarDays: 2,
+        weekdaysOnly: 2,
+        weekendDays: 0,
+      },
+      note: 'Calendar days and weekdays are counted on UTC date boundaries; elapsed time uses absolute milliseconds.',
+    },
+    null,
+    2,
+  );
+  expect(leapOutput).toBe(expectedLeap);
+  expect(
+    await runTool(page, 'Calculate Difference', {
+      options: { start: '2024-02-28', end: '2024-03-01' },
+    }),
+  ).toBe(expectedLeap);
+
+  const nonLeap = JSON.parse(
+    await runTool(page, 'Calculate Difference', {
+      options: { start: '2023-02-28', end: '2023-03-01' },
+    }),
+  );
+  expect(nonLeap.calendar.calendarDays).toBe(1);
+  expect(nonLeap.elapsed.hours).toBe(24);
+  expect(nonLeap.calendar.weekdaysOnly).toBe(1);
+
+  const year2000 = JSON.parse(
+    await runTool(page, 'Calculate Difference', {
+      options: { start: '2000-02-29', end: '2000-03-01' },
+    }),
+  );
+  expect(year2000.start).toBe('2000-02-29T00:00:00.000Z');
+  expect(year2000.calendar.calendarDays).toBe(1);
+
+  const reversed = JSON.parse(
+    await runTool(page, 'Calculate Difference', {
+      options: { start: '2024-03-01', end: '2024-02-28' },
+    }),
+  );
+  expect(reversed.reversed).toBe(true);
+  expect(reversed.calendar.calendarDays).toBe(2);
+  const identical = JSON.parse(
+    await runTool(page, 'Calculate Difference', {
+      options: { start: '2024-01-01', end: '2024-01-01' },
+    }),
+  );
+  expect(identical.elapsed.seconds).toBe(0);
+  expect(identical.calendar.weekdaysOnly).toBe(0);
+
+  await expectFailure(page, 'Calculate Difference', {
+    options: { start: '1900-02-29', end: '1900-03-01' },
+  });
+  await expectFailure(page, 'Calculate Difference', {
+    options: { start: '2100-02-29', end: '2100-03-01' },
+  });
+  await expectFailure(page, 'Calculate Difference', {
+    options: { start: '2024-02-30', end: '2024-03-01' },
+  });
+  await expectFailure(page, 'Calculate Difference', {
+    input: '03/04/2024,2024-03-05',
+  });
+  await expectFailure(page, 'Calculate Difference', {
+    input: '{bad json',
+  });
+  await expectFailure(page, 'Calculate Difference');
+
+  await page.locator('#file').setInputFiles({
+    name: 'dates.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{"start":"2024-02-28","end":"2024-03-01"}'),
+  });
+  await expect(page.locator('#opt-start')).toHaveValue('2024-02-28');
+  await expect(page.locator('#opt-end')).toHaveValue('2024-03-01');
+  await expect(page.locator('#status')).toContainText(
+    'Input changed. Run the tool again.',
+  );
+  expect(await runTool(page, 'Calculate Difference', {})).toBe(expectedLeap);
+
+  await page.locator('#example').click();
+  await expect(page.locator('#opt-start')).toHaveValue('2024-02-28');
+  await expect(page.locator('#opt-end')).toHaveValue('2024-03-01');
+  expect(await runTool(page, 'Calculate Difference', {})).toBe(expectedLeap);
+
+  await expectClipboard(context, page, expectedLeap);
+  await expectDownload(page, 'date-difference-export.json', expectedLeap);
+  await expectLocalOnly(page, requests);
+  expect(errors).toEqual([]);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await verifyWorkspaceLayouts(page, 'date-difference', browserName);
+});

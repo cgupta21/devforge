@@ -189,11 +189,13 @@ export const allToolsMetadata = [
     name: 'Date Difference Calculator',
     category: 'Date & time',
     symbol: '📆⏳',
-    desc: 'Calculate exact elapsed duration, weeks, days, hours, and weekdays between two calendar dates.',
+    desc: 'Calculate exact elapsed duration, calendar days, weeks and weekdays between two ISO dates.',
     actions: ['Calculate Difference'],
-    example:
-      '{\n  "start": "2026-01-01T00:00:00Z",\n  "end": "2026-11-26T12:00:00Z"\n}',
-    options: [],
+    example: '{\n  "start": "2024-02-28",\n  "end": "2024-03-01"\n}',
+    options: [
+      { id: 'start', label: 'Start Date', type: 'date', default: '' },
+      { id: 'end', label: 'End Date', type: 'date', default: '' },
+    ],
   },
   {
     id: 'mock-data-generator',

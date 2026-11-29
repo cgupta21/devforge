@@ -1928,6 +1928,35 @@ test('Tool 95: Date Difference Calculator (elapsed duration, calendar, weekdays)
   assert.equal(res.elapsed.days, 7);
   assert.equal(res.elapsed.weeks, 1);
   assert.equal(res.calendar.weekdaysOnly, 5);
+
+  const leapRes = JSON.parse(
+    run('date-difference', '{"start":"2024-02-28","end":"2024-03-01"}'),
+  );
+  assert.equal(leapRes.calendar.calendarDays, 2);
+  const nonLeapRes = JSON.parse(
+    run('date-difference', '{"start":"2023-02-28","end":"2023-03-01"}'),
+  );
+  assert.equal(nonLeapRes.calendar.calendarDays, 1);
+  assert.equal(
+    JSON.parse(
+      run('date-difference', '', 'Calculate Difference', {
+        start: '2024-03-01',
+        end: '2024-02-28',
+      }),
+    ).reversed,
+    true,
+  );
+  assert.throws(() =>
+    run('date-difference', '{"start":"1900-02-29","end":"1900-03-01"}'),
+  );
+  assert.throws(() =>
+    run('date-difference', '{"start":"2100-02-29","end":"2100-03-01"}'),
+  );
+  assert.throws(() =>
+    run('date-difference', '{"start":"2024-02-30","end":"2024-03-01"}'),
+  );
+  assert.throws(() => run('date-difference', '{bad json'));
+  assert.throws(() => run('date-difference', '   '));
 });
 
 test('Tool 96: Mock Data Generator (schema, reproducible seed, CSV sanitization, SQL)', () => {
