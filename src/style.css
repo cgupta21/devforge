@@ -3044,6 +3044,16 @@ footer {
   display: none;
 }
 
+.shadow-preview-canvas {
+  display: grid;
+  width: 100%;
+  min-height: 220px;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
 .gradient-stops {
   min-inline-size: 0;
   margin: 0;

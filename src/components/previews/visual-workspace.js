@@ -20,7 +20,7 @@ import {
 } from '../../tools/css/css-gradient.js';
 import {
   buildBoxShadowCss,
-  SHADOW_PRESETS,
+  formatBoxShadowCss,
 } from '../../tools/css/box-shadow.js';
 import { buildBorderRadiusCss } from '../../tools/css/border-radius.js';
 import {
@@ -464,8 +464,28 @@ export function mountVisualTool(
     previewBox.className = 'shadow-preview-element';
     previewBox.style.cssText = `width:180px;height:120px;border-radius:10px;background:linear-gradient(135deg,#a31c1b,#d12f2f);border:2px solid #fca5a5;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;color:#ffffff;user-select:none;`;
     previewBox.textContent = 'Preview Element';
+    const canvasWrap = document.createElement('div');
+    canvasWrap.className = 'shadow-preview-canvas';
+    canvasWrap.style.background = canvasBg;
+    const colorSample = document.createElement('span');
+    colorSample.hidden = true;
+    canvasWrap.appendChild(colorSample);
     canvasWrap.appendChild(previewBox);
     previewCol.appendChild(canvasWrap);
+
+    const parseColorParts = (color) => {
+      colorSample.style.color = '';
+      colorSample.style.color = color;
+      try {
+        const { r, g, b, a } = parseColor(getComputedStyle(colorSample).color);
+        const hex = [r, g, b]
+          .map((value) => value.toString(16).padStart(2, '0'))
+          .join('');
+        return { hex: '#' + hex, opacity: a };
+      } catch {
+        return { hex: '#000000', opacity: 1 };
+      }
+    };
 
     // Canvas Background Selector
     const bgBar = document.createElement('div');
@@ -516,6 +536,7 @@ export function mountVisualTool(
     const formatSelect = document.createElement('select');
     formatSelect.className = 'visual-select';
     formatSelect.id = 'box-shadow-output-format';
+    formatSelect.setAttribute('aria-label', 'CSS output style');
     formatSelect.style.cssText = 'max-width:190px;font-size:12px;';
     [
       'Single-line property',
@@ -536,33 +557,34 @@ export function mountVisualTool(
     cssPanel.appendChild(cssOutPre);
 
     const cssActions = document.createElement('div');
-    cssActions.style.cssText = 'display:flex;gap:8px;margin-top:10px;';
+    cssActions.className = 'qr-actions';
+    const status = document.createElement('div');
+    status.className = 'qr-status';
+    status.setAttribute('role', 'status');
+    let revision = 0;
 
     const copyBtn = document.createElement('button');
     copyBtn.type = 'button';
-    copyBtn.className = 'btn btn-primary btn-sm';
+    copyBtn.className = 'primary';
     copyBtn.textContent = 'Copy CSS';
     copyBtn.onclick = async () => {
-      try {
-        await navigator.clipboard.writeText(cssOutPre.textContent);
-        const orig = copyBtn.textContent;
-        copyBtn.textContent = 'Copied!';
-        setTimeout(() => {
-          copyBtn.textContent = orig;
-        }, 1400);
-      } catch {
-        // Fallback ignored in restricted environments
-      }
+      const request = revision;
+      const copied = await copyToClipboard(cssOutPre.textContent);
+      if (request !== revision || !container.isConnected) return;
+      status.className = copied ? 'qr-status is-success' : 'qr-status is-error';
+      status.textContent = copied
+        ? 'Copied CSS to clipboard.'
+        : 'Unable to copy CSS.';
     };
 
     const resetBtn = document.createElement('button');
     resetBtn.type = 'button';
-    resetBtn.className = 'btn btn-sm';
+    resetBtn.className = 'btn-secondary';
     resetBtn.textContent = 'Reset Defaults';
 
     cssActions.appendChild(copyBtn);
     cssActions.appendChild(resetBtn);
-    cssPanel.appendChild(cssActions);
+    cssPanel.append(status, cssActions);
     previewCol.appendChild(cssPanel);
 
     // Controls Column: Layers Manager + Active Layer Controls
@@ -596,11 +618,20 @@ export function mountVisualTool(
     controlsCol.appendChild(activeControlsWrap);
 
     const updateShadow = () => {
+      revision++;
       const shadowVal = buildBoxShadowCss(layers);
-      previewBox.style.boxShadow = shadowVal.replace(/\n\s*/g, ' ');
-      const fullCss = formatCssOutput(shadowVal);
+      const cssValue = shadowVal.replace(/\n\s*/g, ' ');
+      const valid =
+        layers.every(({ color }) => CSS.supports('color', color)) &&
+        CSS.supports('box-shadow', cssValue);
+      previewBox.style.boxShadow = valid ? cssValue : '';
+      const fullCss = valid ? formatBoxShadowCss(shadowVal, outputFormat) : '';
       cssOutPre.textContent = fullCss;
-      syncOutput(fullCss, layers);
+      status.className = valid ? 'qr-status' : 'qr-status is-error';
+      status.textContent = valid
+        ? 'CSS ready.'
+        : 'Enter a valid CSS color and shadow values.';
+      copyBtn.disabled = !valid;
     };
 
     const renderLayersList = () => {
@@ -610,9 +641,11 @@ export function mountVisualTool(
         row.style.cssText = `display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border-radius:6px;border:1px solid ${idx === activeIdx ? 'var(--accent, #d12f2f)' : 'var(--line)'};background:${idx === activeIdx ? 'rgba(209,47,47,0.08)' : 'var(--panel-alt)'};cursor:pointer;font-size:12px;`;
         row.dataset.layerIndex = String(idx);
 
-        const label = document.createElement('span');
+        const label = document.createElement('button');
+        label.type = 'button';
+        label.setAttribute('aria-pressed', String(idx === activeIdx));
         label.style.cssText =
-          'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+          'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;border:0;background:none;padding:4px 0;';
         label.textContent = `Layer ${idx + 1}: ${l.inset ? 'inset ' : ''}${l.x}px ${l.y}px ${l.blur}px ${l.spread}px`;
         row.appendChild(label);
 
@@ -676,10 +709,12 @@ export function mountVisualTool(
         }
 
         row.appendChild(btnGroup);
-        row.onclick = () => {
+        row.onclick = (event) => {
           activeIdx = idx;
           renderLayersList();
           renderActiveControls();
+          if (event.target === label)
+            layersList.children[idx].firstElementChild.focus();
         };
         layersList.appendChild(row);
       });
@@ -733,6 +768,7 @@ export function mountVisualTool(
       const slider = document.createElement('input');
       slider.type = 'range';
       slider.id = `bs-${id}-slider`;
+      slider.setAttribute('aria-label', label);
       slider.min = String(min);
       slider.max = String(max);
       slider.step = String(step);
@@ -840,9 +876,10 @@ export function mountVisualTool(
       const colorText = document.createElement('input');
       colorText.type = 'text';
       colorText.id = 'bs-color-text';
+      colorText.setAttribute('aria-label', 'Shadow color value');
       colorText.value = layer.color;
       colorText.style.cssText =
-        'flex:1;padding:4px 8px;font-size:12px;border-radius:4px;border:1px solid var(--line);background:var(--panel-alt);color:var(--text);font-family:monospace;';
+        'flex:1;min-width:0;padding:4px 8px;font-size:12px;border-radius:4px;border:1px solid var(--line);background:var(--panel-alt);color:var(--text);font-family:monospace;';
 
       colorRow.appendChild(colorLbl);
       colorRow.appendChild(colorPicker);
@@ -877,7 +914,6 @@ export function mountVisualTool(
 
       colorText.oninput = () => {
         const val = colorText.value.trim();
-        if (!val) return;
         layer.color = val;
         const parsed = parseColorParts(val);
         colorPicker.value = parsed.hex;

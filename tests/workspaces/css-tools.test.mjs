@@ -119,3 +119,72 @@ test('css-gradient keeps its controls, browser preview and exports in sync', asy
   await expect(output).toContainText('linear-gradient(135deg');
   expect(errors).toEqual([]);
 });
+
+test('box-shadow renders and exports the configured layers in their displayed order', async (test) => {
+  const { page, context, errors } = await openWorkspace(
+    test,
+    session,
+    'box-shadow',
+  );
+  const workspace = page.locator('#interactive-container');
+  const preview = workspace.locator('.shadow-preview-element');
+  const output = workspace.locator('.br-css-output');
+  const button = (name) => workspace.getByRole('button', { name, exact: true });
+  await expect(output).toHaveText(
+    'box-shadow: 12px 12px 20px 0px rgba(0, 0, 0, 0.35);',
+  );
+  await expect(preview).toHaveCSS(
+    'box-shadow',
+    'rgba(0, 0, 0, 0.35) 12px 12px 20px 0px',
+  );
+  await button('+ Add Shadow Layer').click();
+  await workspace
+    .getByRole('spinbutton', { name: 'Horizontal Offset' })
+    .fill('-10');
+  await expect(
+    workspace.getByRole('slider', { name: 'Horizontal Offset' }),
+  ).toHaveValue('-10', { timeout: 2000 });
+  await workspace.getByRole('spinbutton', { name: 'Blur Radius' }).fill('8');
+  await workspace.getByLabel('Shadow color value').fill('#112233');
+  await workspace.getByRole('checkbox', { name: 'Inset Shadow' }).check();
+  await workspace.getByTitle('Move Up').nth(1).click();
+  const declaration =
+    'box-shadow: inset -10px 4px 8px 0px #112233, 12px 12px 20px 0px rgba(0, 0, 0, 0.35);';
+  await expect(output).toHaveText(declaration);
+  expect(
+    await preview.evaluate((element) => getComputedStyle(element).boxShadow),
+  ).toMatch(/^rgb\(17, 34, 51\) -10px 4px 8px 0px inset,/);
+  await button('Dark').click();
+  await expect(
+    workspace.locator('.shadow-preview-element').locator('..'),
+  ).toHaveCSS('background-color', 'rgb(17, 19, 24)');
+  const format = workspace.getByLabel('CSS output style');
+  await format.selectOption('Multi-line property');
+  expect(await output.textContent()).toContain('box-shadow:\n');
+  await format.selectOption('Full selector rule');
+  const rule = await output.textContent();
+  expect(rule).toContain('.devforge-shadow {');
+  expect(rule).toContain('inset -10px 4px 8px 0px #112233');
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await button('Copy CSS').click();
+    await expect(workspace.getByRole('status')).toHaveText(
+      'Copied CSS to clipboard.',
+    );
+    expect(
+      (await page.evaluate(() => navigator.clipboard.readText())).replaceAll(
+        '\r\n',
+        '\n',
+      ),
+    ).toBe(rule);
+  }
+  await verifyLayouts(page, 'box-shadow');
+  await workspace.getByTitle('Remove Layer').first().click();
+  await expect(output).not.toContainText('inset');
+  await button('Reset Defaults').click();
+  await expect(format).toHaveValue('Single-line property');
+  await expect(output).toHaveText(
+    'box-shadow: 12px 12px 20px 0px rgba(0, 0, 0, 0.35);',
+  );
+  expect(errors).toEqual([]);
+});
