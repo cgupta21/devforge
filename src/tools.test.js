@@ -2004,3 +2004,40 @@ test('Networking repair: User Agent Parser classifies iPad correctly', () => {
   assert.equal(parsed.device.category, 'Tablet');
   assert.equal(parsed.device.isMobile, true);
 });
+
+test('Networking repair: CIDR prefix accepts only decimal digits', () => {
+  assert.throws(
+    () => run('ip-cidr-calculator', '192.168.1.50/24abc', 'Calculate CIDR'),
+    /Invalid prefix length/,
+  );
+  assert.throws(
+    () => run('ip-cidr-calculator', '2001:db8::1/64.5', 'Calculate CIDR'),
+    /Invalid prefix length/,
+  );
+  assert.equal(
+    JSON.parse(run('ip-cidr-calculator', '192.168.1.50/24', 'Calculate CIDR'))
+      .networkAddress,
+    '192.168.1.0',
+  );
+});
+
+test('Networking repair: URL Parser masks href and detects bare host ports', () => {
+  const secured = JSON.parse(
+    run(
+      'url-parser',
+      'https://developer:secretPass@api.devforge.local:8080/v1/tools',
+      'Parse URL',
+    ),
+  );
+  assert.equal(secured.username, '••••••••');
+  assert.equal(secured.password, '••••••••');
+  assert.ok(!secured.href.includes('secretPass'));
+  assert.ok(secured.href.startsWith('https://%E2%80%A2'));
+
+  const bareHost = JSON.parse(
+    run('url-parser', 'localhost:8080/api?ok=true', 'Parse URL'),
+  );
+  assert.equal(bareHost.protocol, 'https:');
+  assert.equal(bareHost.hostname, 'localhost');
+  assert.equal(bareHost.port, '8080');
+});

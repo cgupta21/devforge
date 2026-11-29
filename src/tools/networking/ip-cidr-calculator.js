@@ -249,10 +249,11 @@ export const ipCidrTool = {
     }
 
     const ip = parts[0].trim();
-    const prefix = parseInt(parts[1], 10);
-    if (isNaN(prefix)) {
+    const prefixText = parts[1].trim();
+    if (!/^\d+$/.test(prefixText)) {
       throw new Error(`Invalid prefix length: "${parts[1]}"`);
     }
+    const prefix = Number(prefixText);
 
     if (ip.includes('.')) {
       const res = calculateIpv4Cidr(ip, prefix);

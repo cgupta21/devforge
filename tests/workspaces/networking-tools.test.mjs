@@ -755,3 +755,410 @@ test('User Agent Parser classifies fixed browser and device fixtures', async (t)
   await expectLocalOnly(page, requests);
   expect(errors).toEqual([]);
 });
+
+test('IP & CIDR Calculator covers IPv4 boundaries and IPv6 scopes', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'ip-cidr-calculator',
+  );
+  const requests = watchRequests(page);
+
+  const asJson = (value) => JSON.stringify(value, null, 2);
+  const ipv4 = ({
+    ip,
+    prefix,
+    subnetMask,
+    networkAddress,
+    broadcastAddress,
+    usableHostRange,
+    totalAddresses,
+    usableHosts,
+    binaryMask,
+  }) => ({
+    version: 'IPv4',
+    ip,
+    prefix: `/${prefix}`,
+    subnetMask,
+    networkAddress,
+    broadcastAddress,
+    usableHostRange,
+    totalAddresses,
+    usableHosts,
+    binaryMask,
+  });
+  const ipv6 = ({
+    ip,
+    expandedIp,
+    prefix,
+    networkAddress,
+    expandedNetworkAddress,
+    lastAddress,
+    expandedLastAddress,
+    usableHostRange,
+    totalAddresses,
+    scope,
+  }) => ({
+    version: 'IPv6',
+    ip,
+    expandedIp,
+    prefix: `/${prefix}`,
+    networkAddress,
+    expandedNetworkAddress,
+    lastAddress,
+    expandedLastAddress,
+    usableHostRange,
+    totalAddresses,
+    scope,
+  });
+
+  expect(await runTool(page, 'Calculate CIDR', '192.168.1.50/24')).toBe(
+    asJson(
+      ipv4({
+        ip: '192.168.1.50',
+        prefix: 24,
+        subnetMask: '255.255.255.0',
+        networkAddress: '192.168.1.0',
+        broadcastAddress: '192.168.1.255',
+        usableHostRange: '192.168.1.1 – 192.168.1.254',
+        totalAddresses: 256,
+        usableHosts: 254,
+        binaryMask: '11111111.11111111.11111111.00000000',
+      }),
+    ),
+  );
+
+  expect(await runTool(page, 'Calculate CIDR', '10.0.0.1/8')).toBe(
+    asJson(
+      ipv4({
+        ip: '10.0.0.1',
+        prefix: 8,
+        subnetMask: '255.0.0.0',
+        networkAddress: '10.0.0.0',
+        broadcastAddress: '10.255.255.255',
+        usableHostRange: '10.0.0.1 – 10.255.255.254',
+        totalAddresses: 16777216,
+        usableHosts: 16777214,
+        binaryMask: '11111111.00000000.00000000.00000000',
+      }),
+    ),
+  );
+
+  expect(await runTool(page, 'Calculate CIDR', '192.0.2.5/30')).toBe(
+    asJson(
+      ipv4({
+        ip: '192.0.2.5',
+        prefix: 30,
+        subnetMask: '255.255.255.252',
+        networkAddress: '192.0.2.4',
+        broadcastAddress: '192.0.2.7',
+        usableHostRange: '192.0.2.5 – 192.0.2.6',
+        totalAddresses: 4,
+        usableHosts: 2,
+        binaryMask: '11111111.11111111.11111111.11111100',
+      }),
+    ),
+  );
+
+  expect(await runTool(page, 'Calculate CIDR', '172.16.5.7/31')).toBe(
+    asJson(
+      ipv4({
+        ip: '172.16.5.7',
+        prefix: 31,
+        subnetMask: '255.255.255.254',
+        networkAddress: '172.16.5.6',
+        broadcastAddress: 'N/A (RFC 3021 / 32-bit)',
+        usableHostRange: '172.16.5.6 – 172.16.5.7',
+        totalAddresses: 2,
+        usableHosts: 2,
+        binaryMask: '11111111.11111111.11111111.11111110',
+      }),
+    ),
+  );
+
+  expect(await runTool(page, 'Calculate CIDR', '203.0.113.9/32')).toBe(
+    asJson(
+      ipv4({
+        ip: '203.0.113.9',
+        prefix: 32,
+        subnetMask: '255.255.255.255',
+        networkAddress: '203.0.113.9',
+        broadcastAddress: 'N/A (RFC 3021 / 32-bit)',
+        usableHostRange: '203.0.113.9 – 203.0.113.9',
+        totalAddresses: 1,
+        usableHosts: 1,
+        binaryMask: '11111111.11111111.11111111.11111111',
+      }),
+    ),
+  );
+
+  expect(await runTool(page, 'Calculate CIDR', '0.0.0.0/0')).toBe(
+    asJson(
+      ipv4({
+        ip: '0.0.0.0',
+        prefix: 0,
+        subnetMask: '0.0.0.0',
+        networkAddress: '0.0.0.0',
+        broadcastAddress: '255.255.255.255',
+        usableHostRange: '0.0.0.1 – 255.255.255.254',
+        totalAddresses: 4294967296,
+        usableHosts: 4294967294,
+        binaryMask: '00000000.00000000.00000000.00000000',
+      }),
+    ),
+  );
+
+  expect(await runTool(page, 'Calculate CIDR', '::1/128')).toBe(
+    asJson(
+      ipv6({
+        ip: '::1',
+        expandedIp: '0000:0000:0000:0000:0000:0000:0000:0001',
+        prefix: 128,
+        networkAddress: '::1',
+        expandedNetworkAddress: '0000:0000:0000:0000:0000:0000:0000:0001',
+        lastAddress: '::1',
+        expandedLastAddress: '0000:0000:0000:0000:0000:0000:0000:0001',
+        usableHostRange: '::1 – ::1',
+        totalAddresses: '1',
+        scope: 'Loopback (::1)',
+      }),
+    ),
+  );
+
+  const linkLocal = JSON.parse(
+    await runTool(page, 'Calculate CIDR', 'fe80::1234/64'),
+  );
+  expect(linkLocal.networkAddress).toBe('fe80::');
+  expect(linkLocal.lastAddress).toBe('fe80::ffff:ffff:ffff:ffff');
+  expect(linkLocal.totalAddresses).toBe('18446744073709551616');
+  expect(linkLocal.scope).toBe('Link-Local');
+
+  const uniqueLocal = JSON.parse(
+    await runTool(page, 'Calculate CIDR', 'fd00::1/64'),
+  );
+  expect(uniqueLocal.networkAddress).toBe('fd00::');
+  expect(uniqueLocal.scope).toBe('Unique Local (ULA)');
+
+  await expectFailure(page, 'Calculate CIDR', '');
+  await expectFailure(page, 'Calculate CIDR', '192.168.1.50');
+  await expectFailure(page, 'Calculate CIDR', '192.168.1.50/24abc');
+  await expectFailure(page, 'Calculate CIDR', '192.168.1.50/33');
+  await expectFailure(page, 'Calculate CIDR', '999.1.1.1/24');
+  await expectFailure(page, 'Calculate CIDR', '2001:db8::1/129');
+  await expectFailure(page, 'Calculate CIDR', '2001:::1/64');
+
+  const finalInput = '2001:db8:abcd:1234:5678:90ab:cdef:1/64';
+  const finalExpected = asJson(
+    ipv6({
+      ip: '2001:db8:abcd:1234:5678:90ab:cdef:1',
+      expandedIp: '2001:0db8:abcd:1234:5678:90ab:cdef:0001',
+      prefix: 64,
+      networkAddress: '2001:db8:abcd:1234::',
+      expandedNetworkAddress: '2001:0db8:abcd:1234:0000:0000:0000:0000',
+      lastAddress: '2001:db8:abcd:1234:ffff:ffff:ffff:ffff',
+      expandedLastAddress: '2001:0db8:abcd:1234:ffff:ffff:ffff:ffff',
+      usableHostRange:
+        '2001:db8:abcd:1234:: – 2001:db8:abcd:1234:ffff:ffff:ffff:ffff',
+      totalAddresses: '18446744073709551616',
+      scope: 'Global Unicast',
+    }),
+  );
+  expect(await runTool(page, 'Calculate CIDR', finalInput)).toBe(finalExpected);
+  await expect(page.locator('.net-summary-item')).toHaveCount(11);
+  await expect(
+    page.locator('.net-summary-item[aria-label="scope"] .net-summary-value'),
+  ).toHaveText('Global Unicast');
+
+  await expectClipboard(context, page, finalExpected);
+  await expectDownload(page, 'ip-cidr-calculator-export.json', finalExpected);
+  await verifyCommonWorkspace(page, 'ip-cidr-calculator', {
+    action: 'Calculate CIDR',
+    input: finalInput,
+    defaults: {},
+    alternateOptions: {},
+    expected: finalExpected,
+    filename: 'ip-cidr-calculator-export.json',
+  });
+  await expectLocalOnly(page, requests);
+  expect(errors).toEqual([]);
+});
+
+test('URL Parser masks credentials and parses bare hosts and schemes', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'url-parser',
+  );
+  const requests = watchRequests(page);
+
+  const asJson = (value) => JSON.stringify(value, null, 2);
+  const urlResult = ({
+    href,
+    protocol,
+    origin,
+    hostname,
+    port,
+    pathname,
+    search,
+    hash,
+    username,
+    password,
+    queryParams,
+  }) => ({
+    href,
+    protocol,
+    origin,
+    hostname,
+    port,
+    pathname,
+    search,
+    hash,
+    username,
+    password,
+    queryParams,
+  });
+
+  const maskedToken = '%E2%80%A2'.repeat(8);
+  const credentialUrl =
+    'https://developer:secretPass@api.devforge.local:8080/v1/tools?category=json&tag=formatting&tag=validator#section-title';
+  const finalExpected = asJson(
+    urlResult({
+      href: `https://${maskedToken}:${maskedToken}@api.devforge.local:8080/v1/tools?category=json&tag=formatting&tag=validator#section-title`,
+      protocol: 'https:',
+      origin: 'https://api.devforge.local:8080',
+      hostname: 'api.devforge.local',
+      port: '8080',
+      pathname: '/v1/tools',
+      search: '?category=json&tag=formatting&tag=validator',
+      hash: '#section-title',
+      username: '••••••••',
+      password: '••••••••',
+      queryParams: {
+        category: 'json',
+        tag: ['formatting', 'validator'],
+      },
+    }),
+  );
+  expect(await runTool(page, 'Parse URL', credentialUrl)).toBe(finalExpected);
+
+  const unmasked = JSON.parse(
+    await runTool(page, 'Parse URL', credentialUrl, { maskAuth: false }),
+  );
+  expect(unmasked.username).toBe('developer');
+  expect(unmasked.password).toBe('secretPass');
+  expect(unmasked.href).toContain('developer:secretPass@');
+
+  expect(
+    await runTool(page, 'Parse URL', 'http://devforge.local/path?x=1&x=2', {
+      maskAuth: true,
+    }),
+  ).toBe(
+    asJson(
+      urlResult({
+        href: 'http://devforge.local/path?x=1&x=2',
+        protocol: 'http:',
+        origin: 'http://devforge.local',
+        hostname: 'devforge.local',
+        port: '80',
+        pathname: '/path',
+        search: '?x=1&x=2',
+        hash: '',
+        username: '',
+        password: '',
+        queryParams: { x: ['1', '2'] },
+      }),
+    ),
+  );
+
+  expect(
+    await runTool(page, 'Parse URL', 'localhost:8080/api?ok=true', {
+      maskAuth: true,
+    }),
+  ).toBe(
+    asJson(
+      urlResult({
+        href: 'https://localhost:8080/api?ok=true',
+        protocol: 'https:',
+        origin: 'https://localhost:8080',
+        hostname: 'localhost',
+        port: '8080',
+        pathname: '/api',
+        search: '?ok=true',
+        hash: '',
+        username: '',
+        password: '',
+        queryParams: { ok: 'true' },
+      }),
+    ),
+  );
+
+  expect(
+    await runTool(page, 'Parse URL', '//cdn.devforge.local/lib.js', {
+      maskAuth: true,
+    }),
+  ).toBe(
+    asJson(
+      urlResult({
+        href: 'https://cdn.devforge.local/lib.js',
+        protocol: 'https:',
+        origin: 'https://cdn.devforge.local',
+        hostname: 'cdn.devforge.local',
+        port: '443',
+        pathname: '/lib.js',
+        search: '',
+        hash: '',
+        username: '',
+        password: '',
+        queryParams: {},
+      }),
+    ),
+  );
+
+  expect(
+    await runTool(page, 'Parse URL', 'mailto:owner@devforge.local', {
+      maskAuth: true,
+    }),
+  ).toBe(
+    asJson(
+      urlResult({
+        href: 'mailto:owner@devforge.local',
+        protocol: 'mailto:',
+        origin: 'null',
+        hostname: '',
+        port: '',
+        pathname: 'owner@devforge.local',
+        search: '',
+        hash: '',
+        username: '',
+        password: '',
+        queryParams: {},
+      }),
+    ),
+  );
+
+  await expectFailure(page, 'Parse URL', '');
+  await expectFailure(page, 'Parse URL', 'https://');
+  await expectFailure(page, 'Parse URL', 'http://[::1');
+
+  expect(
+    await runTool(page, 'Parse URL', credentialUrl, { maskAuth: true }),
+  ).toBe(finalExpected);
+  await expect(page.locator('.net-summary-item')).toHaveCount(11);
+  await expect(
+    page.locator('.net-summary-item[aria-label="href"] .net-summary-value'),
+  ).not.toContainText('secretPass');
+
+  await expectClipboard(context, page, finalExpected);
+  await expectDownload(page, 'url-parser-export.json', finalExpected);
+  await verifyCommonWorkspace(page, 'url-parser', {
+    action: 'Parse URL',
+    input: credentialUrl,
+    options: { maskAuth: true },
+    defaults: { maskAuth: true },
+    alternateOptions: { maskAuth: false },
+    expected: finalExpected,
+    filename: 'url-parser-export.json',
+  });
+  await expectLocalOnly(page, requests);
+  expect(errors).toEqual([]);
+});
