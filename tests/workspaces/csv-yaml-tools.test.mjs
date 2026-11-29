@@ -372,6 +372,32 @@ test('CSV Viewer renders RFC 4180-style tables with delimiter, search, formula-s
   });
   await expectFailure(page, 'View Table', '   ', { delimiter: 'Auto' });
 
+  // The Example control must populate the editor and reach the engine.
+  await showEditor(page);
+  await page.locator('#example').click();
+  expect(await page.locator('#input').inputValue()).toContain(
+    'Product,Price,Quantity',
+  );
+  await expect(page.locator('#status')).toContainText(
+    'Input changed. Run the tool again.',
+  );
+  const exampleInput = 'Product,Price,Quantity\nAnvil,120,5\nHammer,45,10';
+  const expectedExample = JSON.stringify(
+    {
+      totalRows: 2,
+      columns: ['Product', 'Price', 'Quantity'],
+      preview: [
+        { Product: 'Anvil', Price: '120', Quantity: '5' },
+        { Product: 'Hammer', Price: '45', Quantity: '10' },
+      ],
+    },
+    null,
+    2,
+  );
+  expect(
+    await runTool(page, 'View Table', exampleInput, { delimiter: 'Auto' }),
+  ).toBe(expectedExample);
+
   expect(
     await runTool(page, 'View Table', tableInput, { delimiter: 'Auto' }),
   ).toBe(expectedTableOutput);
