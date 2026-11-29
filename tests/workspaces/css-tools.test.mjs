@@ -354,17 +354,28 @@ test('css-filter applies and exports the configured filter chain', async (test) 
     'filter',
     'blur(4px) brightness(1.25) grayscale(0.25) hue-rotate(45deg) invert(0.2) opacity(0.6) saturate(1.5) sepia(0.3) drop-shadow(rgb(23, 23, 23) 6px 4px 8px)',
   );
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 2;
+    canvas.height = 3;
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#d12f2f';
+    context.fillRect(0, 0, 2, 3);
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
   await workspace.getByLabel('Local preview image').setInputFiles({
     name: 'sample.png',
     mimeType: 'image/png',
-    buffer: Buffer.from(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jWuoAAAAASUVORK5CYII=',
-      'base64',
-    ),
+    buffer: Buffer.from(png, 'base64'),
   });
   const image = workspace.getByRole('img', { name: 'Local filter preview' });
   await expect(image).toBeVisible();
-  expect(await image.evaluate((element) => element.naturalWidth)).toBe(1);
+  expect(
+    await image.evaluate((element) => [
+      element.naturalWidth,
+      element.naturalHeight,
+    ]),
+  ).toEqual([2, 3]);
   expect(
     await image.evaluate((element) => getComputedStyle(element).filter),
   ).toContain('blur(4px)');

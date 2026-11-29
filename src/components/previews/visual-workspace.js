@@ -436,6 +436,7 @@ export function mountVisualTool(
 
     refreshControls();
   } else if (tool.id === 'box-shadow') {
+    wrapper.classList.add('shadow-workspace');
     const DEFAULT_LAYER = () => ({
       x: 12,
       y: 12,

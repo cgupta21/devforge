@@ -3138,6 +3138,10 @@ footer {
   border-radius: var(--radius-sm);
 }
 
+.shadow-workspace .br-css-output {
+  overflow-x: auto;
+}
+
 .gradient-stops {
   min-inline-size: 0;
   margin: 0;
