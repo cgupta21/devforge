@@ -16,6 +16,7 @@ import {
   createHmac,
   generateKeyPairSync,
   pbkdf2Sync,
+  randomBytes,
   sign,
   verify,
 } from 'node:crypto';
@@ -43,6 +44,29 @@ function buildHmacJwt(header, payload, secret, digest = 'sha256') {
   )}`;
   const signature = createHmac(digest, secret).update(signingInput).digest();
   return `${signingInput}.${base64url(signature)}`;
+}
+
+function buildAesEnvelope(plaintext, password, iterations = 10000) {
+  const salt = randomBytes(16);
+  const iv = randomBytes(12);
+  const key = pbkdf2Sync(password, salt, iterations, 32, 'sha256');
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const ciphertext = Buffer.concat([
+    cipher.update(plaintext, 'utf8'),
+    cipher.final(),
+  ]);
+  return {
+    devforge: 'AES-256-GCM-ENVELOPE',
+    version: 1,
+    cipher: 'AES-256-GCM',
+    kdf: 'PBKDF2-HMAC-SHA-256',
+    salt: salt.toString('base64'),
+    iv: iv.toString('base64'),
+    ciphertext: Buffer.concat([ciphertext, cipher.getAuthTag()]).toString(
+      'base64',
+    ),
+    iterations,
+  };
 }
 
 async function expectClipboard(context, page, expected) {
@@ -531,5 +555,130 @@ test('jwt-verifier enforces signatures, claims, expiry and algorithm policy', as
   await expect(badge).toBeHidden();
 
   await verifyWorkspaceLayouts(page, 'jwt-verifier', browserName);
+  expect(errors).toEqual([]);
+});
+
+function decryptEnvelope(envelope, password) {
+  const salt = Buffer.from(envelope.salt, 'base64');
+  const iv = Buffer.from(envelope.iv, 'base64');
+  const body = Buffer.from(envelope.ciphertext, 'base64');
+  const key = pbkdf2Sync(password, salt, envelope.iterations, 32, 'sha256');
+  const decipher = createDecipheriv('aes-256-gcm', key, iv);
+  decipher.setAuthTag(body.subarray(body.length - 16));
+  return Buffer.concat([
+    decipher.update(body.subarray(0, body.length - 16)),
+    decipher.final(),
+  ]).toString('utf8');
+}
+
+test('aes-encrypt produces independently decryptable authenticated envelopes', async (t) => {
+  const { page, errors } = await openWorkspace(t, session, 'aes-encrypt');
+  const plaintext = page.locator('#ae-plaintext');
+  const password = page.locator('#ae-password');
+  const iterations = page.locator('#ae-iterations');
+  const output = page.locator('#ae-output');
+  const badge = page.locator('#ae-badge');
+  const secret = 'AES-browser-password-2026!';
+  const message = 'DevForge AES browser vector — 安全 🔐';
+
+  await plaintext.fill(message);
+  await password.fill(secret);
+  await iterations.selectOption('100000 (Legacy Compatibility)');
+  await page.locator('#ae-run').click();
+  await expect(badge).toHaveText('AUTHENTICATED ENVELOPE');
+  const envelopeText = await output.inputValue();
+  const envelope = JSON.parse(envelopeText);
+  expect(envelope.devforge).toBe('AES-256-GCM-ENVELOPE');
+  expect(envelope.version).toBe(1);
+  expect(envelope.cipher).toBe('AES-256-GCM');
+  expect(envelope.kdf).toBe('PBKDF2-HMAC-SHA-256');
+  expect(envelope.iterations).toBe(100000);
+  expect(Buffer.from(envelope.salt, 'base64')).toHaveLength(16);
+  expect(Buffer.from(envelope.iv, 'base64')).toHaveLength(12);
+  expect(decryptEnvelope(envelope, secret)).toBe(message);
+  expect(envelopeText).not.toContain(secret);
+  expect(JSON.stringify(envelope)).not.toMatch(/password|passphrase|derived/i);
+
+  await plaintext.fill('Second independently verified payload');
+  await page.locator('#ae-run').click();
+  await expect(output).not.toHaveValue('');
+  await expect(output).not.toHaveValue(envelopeText);
+  const second = JSON.parse(await output.inputValue());
+  expect(second.salt).not.toBe(envelope.salt);
+  expect(second.iv).not.toBe(envelope.iv);
+  expect(decryptEnvelope(second, secret)).toBe(
+    'Second independently verified payload',
+  );
+
+  await password.fill('short');
+  await page.locator('#ae-run').click();
+  await expect(page.locator('#ae-status')).toContainText(
+    'Error: Passphrase must be at least 8 characters long.',
+  );
+  expect(await output.inputValue()).toBe('');
+
+  await page.locator('#ae-reset').click();
+  expect(await iterations.inputValue()).toBe(
+    '600000 (Recommended Secure Default)',
+  );
+  expect(await output.inputValue()).toBe('');
+
+  await verifyWorkspaceLayouts(page, 'aes-encrypt', browserName);
+  expect(errors).toEqual([]);
+});
+
+test('aes-decrypt authenticates independent envelopes and rejects tampering', async (t) => {
+  const { page, errors } = await openWorkspace(t, session, 'aes-decrypt');
+  const envelopeInput = page.locator('#ad-envelope');
+  const password = page.locator('#ad-password');
+  const output = page.locator('#ad-output');
+  const badge = page.locator('#ad-badge');
+  const status = page.locator('#ad-status');
+  const secret = 'independent-decrypt-password';
+  const message = 'Independently encrypted plaintext — 验证';
+  const envelope = buildAesEnvelope(message, secret, 10000);
+
+  await envelopeInput.fill(JSON.stringify(envelope, null, 2));
+  await password.fill(secret);
+  await page.locator('#ad-run').click();
+  await expect(output).toHaveValue(message);
+  await expect(badge).toHaveText('AUTHENTICATED');
+  await expect(status).toContainText('Authentication tag verified');
+
+  await password.fill('wrong-password');
+  await page.locator('#ad-run').click();
+  await expect(status).toContainText('Error: Decryption Failed');
+  expect(await output.inputValue()).toBe('');
+
+  const tamperedBytes = Buffer.from(envelope.ciphertext, 'base64');
+  tamperedBytes[tamperedBytes.length - 1] ^= 1;
+  await password.fill(secret);
+  await envelopeInput.fill(
+    JSON.stringify(
+      { ...envelope, ciphertext: tamperedBytes.toString('base64') },
+      null,
+      2,
+    ),
+  );
+  await page.locator('#ad-run').click();
+  await expect(status).toContainText('Error: Decryption Failed');
+  expect(await output.inputValue()).toBe('');
+
+  await envelopeInput.fill(
+    JSON.stringify({ ...envelope, iterations: 2000001 }, null, 2),
+  );
+  await page.locator('#ad-run').click();
+  await expect(status).toContainText('Error: Untrusted envelope');
+
+  await envelopeInput.fill('{not valid json');
+  await page.locator('#ad-run').click();
+  await expect(status).toContainText('Error: Malformed input JSON');
+
+  await page.locator('#ad-reset').click();
+  expect(await output.inputValue()).toBe('');
+  expect(await envelopeInput.inputValue()).toContain('AES-256-GCM-ENVELOPE');
+  await expect(badge).toBeHidden();
+
+  await verifyWorkspaceLayouts(page, 'aes-decrypt', browserName);
   expect(errors).toEqual([]);
 });
