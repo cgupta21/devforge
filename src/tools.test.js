@@ -2070,7 +2070,48 @@ test('Tool 95: Date Difference Calculator (elapsed duration, calendar, weekdays)
 });
 
 test('Tool 96: Mock Data Generator (schema, reproducible seed, CSV sanitization, SQL)', () => {
-  const jsonOutput = JSON.parse(
+  const defaultRows = JSON.parse(
+    run('mock-data-generator', '', 'Generate Data', { format: 'JSON Array' }),
+  );
+  assert.deepEqual(defaultRows, [
+    {
+      id: 1,
+      firstName: 'Sam',
+      lastName: 'Miller',
+      email: 'sam1@example.com',
+      active: true,
+    },
+    {
+      id: 2,
+      firstName: 'Avery',
+      lastName: 'Anderson',
+      email: 'avery2@example.com',
+      active: false,
+    },
+    {
+      id: 3,
+      firstName: 'Jordan',
+      lastName: 'Anderson',
+      email: 'jordan3@example.com',
+      active: true,
+    },
+    {
+      id: 4,
+      firstName: 'Dakota',
+      lastName: 'Taylor',
+      email: 'dakota4@example.com',
+      active: false,
+    },
+    {
+      id: 5,
+      firstName: 'Morgan',
+      lastName: 'Smith',
+      email: 'morgan5@example.com',
+      active: true,
+    },
+  ]);
+
+  const seeded = JSON.parse(
     run(
       'mock-data-generator',
       JSON.stringify({
@@ -2079,28 +2120,203 @@ test('Tool 96: Mock Data Generator (schema, reproducible seed, CSV sanitization,
         schema: {
           id: 'id',
           firstName: 'firstName',
+          lastName: 'lastName',
           email: 'email',
+          city: 'city',
           active: 'boolean',
+          n: 'integer',
+          tag: 'phone',
         },
       }),
       'Generate Data',
       { format: 'JSON Array' },
     ),
   );
-  assert.equal(jsonOutput.length, 3);
-  assert.equal(jsonOutput[0].id, 1);
+  assert.deepEqual(seeded, [
+    {
+      id: 1,
+      firstName: 'Dakota',
+      lastName: 'Johnson',
+      email: 'dakota1@example.com',
+      city: 'Blüdhaven',
+      active: true,
+      n: 480,
+      tag: '+1-555-1001',
+    },
+    {
+      id: 2,
+      firstName: 'Sam',
+      lastName: 'Wilson',
+      email: 'sam2@example.com',
+      city: 'Gotham',
+      active: true,
+      n: 420,
+      tag: '+1-555-1002',
+    },
+    {
+      id: 3,
+      firstName: 'Riley',
+      lastName: 'Jones',
+      email: 'riley3@example.com',
+      city: 'Coast City',
+      active: true,
+      n: 441,
+      tag: '+1-555-1003',
+    },
+  ]);
+
+  const typedConfig = JSON.stringify({
+    count: 2,
+    seed: 'type-seed',
+    schema: {
+      id: 'id',
+      name: 'firstName',
+      alias: 'username',
+      blob: { type: 'string', length: 6 },
+      score: { type: 'integer', min: 5, max: 7 },
+      flag: 'boolean',
+      empty: 'null',
+      tags: {
+        type: 'array',
+        length: 2,
+        items: { type: 'integer', min: 1, max: 3 },
+      },
+      profile: { type: 'nested', schema: { city: 'city', active: 'boolean' } },
+      code: 'uuid',
+      day: 'date',
+      phone: 'phone',
+      choice: { type: 'enum', values: ['=1+1', '@evil', 'plain'] },
+    },
+  });
+  const typed = JSON.parse(
+    run('mock-data-generator', typedConfig, 'Generate Data', {
+      format: 'JSON Array',
+    }),
+  );
+  assert.equal(typed[0].blob.length, 6);
+  assert.ok(typed[0].score >= 5 && typed[0].score <= 7);
+  assert.equal(typeof typed[0].flag, 'boolean');
+  assert.equal(typed[0].empty, null);
+  assert.deepEqual(typed[0].tags, [2, 2]);
+  assert.deepEqual(typed[0].profile, {
+    city: 'Central City',
+    active: false,
+  });
+  assert.match(
+    typed[0].code,
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  );
+  assert.equal(typed[0].day, '2025-01-28');
+  assert.equal(typed[0].phone, '+1-555-1001');
+  assert.equal(typed[0].choice, '=1+1');
+
+  const formulaConfig = {
+    count: 3,
+    seed: 'csv-seed',
+    schema: {
+      id: 'id',
+      formula: { type: 'enum', values: ['=1+1', '@evil', '+bad'] },
+      quote: { type: 'enum', values: ["O'Reilly", 'say "hi"', 'plain'] },
+      nested: { type: 'array', length: 1, items: 'boolean' },
+      nothing: 'null',
+    },
+  };
+  const csvOutput = run(
+    'mock-data-generator',
+    JSON.stringify(formulaConfig),
+    'Generate Data',
+    { format: 'CSV (Sanitized)' },
+  );
+  assert.equal(
+    csvOutput,
+    [
+      'id,formula,quote,nested,nothing',
+      '"1","\'+bad","say ""hi""","[true]",""',
+      '"2","\'+bad","O\'Reilly","[false]",""',
+      '"3","\'@evil","say ""hi""","[true]",""',
+    ].join('\n'),
+  );
 
   const sqlOutput = run(
     'mock-data-generator',
-    JSON.stringify({
-      count: 2,
-      seed: 'fixed-seed',
-      schema: { id: 'id', firstName: 'firstName' },
-    }),
+    JSON.stringify(formulaConfig),
     'Generate Data',
     { format: 'SQL INSERT Statements' },
   );
-  assert.ok(sqlOutput.includes('INSERT INTO mock_table'));
+  assert.equal(
+    sqlOutput,
+    [
+      "INSERT INTO mock_table (id, formula, quote, nested, nothing) VALUES (1, '+bad', 'say \"hi\"', '[true]', NULL);",
+      "INSERT INTO mock_table (id, formula, quote, nested, nothing) VALUES (2, '+bad', 'O''Reilly', '[false]', NULL);",
+      "INSERT INTO mock_table (id, formula, quote, nested, nothing) VALUES (3, '@evil', 'say \"hi\"', '[true]', NULL);",
+    ].join('\n'),
+  );
+
+  const maxRows = JSON.parse(
+    run(
+      'mock-data-generator',
+      JSON.stringify({ count: 100, seed: 'max-seed', schema: { id: 'id' } }),
+      'Generate Data',
+      { format: 'JSON Array' },
+    ),
+  );
+  assert.equal(maxRows.length, 100);
+  assert.equal(maxRows[0].id, 1);
+  assert.equal(maxRows[99].id, 100);
+
+  const configA = JSON.stringify({
+    count: 2,
+    seed: 'same-seed',
+    schema: { n: 'integer' },
+  });
+  const configB = JSON.stringify({
+    count: 2,
+    seed: 'other-seed',
+    schema: { n: 'integer' },
+  });
+  const firstA = run('mock-data-generator', configA, 'Generate Data', {
+    format: 'JSON Array',
+  });
+  assert.equal(
+    firstA,
+    run('mock-data-generator', configA, 'Generate Data', {
+      format: 'JSON Array',
+    }),
+  );
+  assert.notEqual(
+    firstA,
+    run('mock-data-generator', configB, 'Generate Data', {
+      format: 'JSON Array',
+    }),
+  );
+
+  for (const input of [
+    '{',
+    '[]',
+    JSON.stringify({ count: 0, schema: { id: 'id' } }),
+    JSON.stringify({ count: -1, schema: { id: 'id' } }),
+    JSON.stringify({ count: 101, schema: { id: 'id' } }),
+    JSON.stringify({ count: 1.5, schema: { id: 'id' } }),
+    JSON.stringify({ count: '5', schema: { id: 'id' } }),
+    JSON.stringify({ seed: 42, schema: { id: 'id' } }),
+    JSON.stringify({ schema: { '=1+1': 'id' } }),
+    JSON.stringify({ schema: { bad: 'unknown' } }),
+    JSON.stringify({ schema: { bad: { type: 'integer', min: 10, max: 5 } } }),
+    JSON.stringify({ schema: { bad: { type: 'string', length: 65 } } }),
+    JSON.stringify({
+      schema: { bad: { type: 'array', length: 11, items: 'id' } },
+    }),
+    JSON.stringify({ schema: { bad: { type: 'enum', values: [] } } }),
+  ]) {
+    assert.throws(() =>
+      run('mock-data-generator', input, 'Generate Data', {
+        format: 'JSON Array',
+      }),
+    );
+  }
+  assert.throws(() =>
+    run('mock-data-generator', '', 'Generate Data', { format: 'bogus' }),
+  );
 });
 
 test('Tool 97: QR Code Generator (SVG generation & error correction)', async () => {

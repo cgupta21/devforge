@@ -219,7 +219,7 @@ export const allToolsMetadata = [
     name: 'Mock Data Generator',
     category: 'Testing',
     symbol: '🎲📊',
-    desc: 'Generate reproducible synthetic test data (names, emails, IDs, booleans) with JSON, CSV, and SQL export.',
+    desc: 'Generate reproducible synthetic fixtures with a seeded non-cryptographic PRNG, exporting as JSON, formula-sanitized CSV or escaped SQL.',
     actions: ['Generate Data'],
     example:
       '{\n  "count": 5,\n  "seed": "devforge-2026",\n  "schema": {\n    "id": "id",\n    "firstName": "firstName",\n    "lastName": "lastName",\n    "email": "email",\n    "city": "city",\n    "active": "boolean"\n  }\n}',
@@ -230,6 +230,7 @@ export const allToolsMetadata = [
         type: 'select',
         choices: ['JSON Array', 'CSV (Sanitized)', 'SQL INSERT Statements'],
         default: 'JSON Array',
+        hint: 'Deterministic seeded pseudo-random data; not cryptographically secure.',
       },
     ],
   },

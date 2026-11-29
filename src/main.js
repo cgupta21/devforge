@@ -426,7 +426,11 @@ function structuredValueText(value) {
   return String(value);
 }
 
-function renderStructuredSummary(container, resultText) {
+function renderStructuredSummary(
+  container,
+  resultText,
+  { previewLimit = 0 } = {},
+) {
   container.innerHTML = '';
   if (!resultText || !resultText.trim()) return false;
 
@@ -472,9 +476,13 @@ function renderStructuredSummary(container, resultText) {
       container.appendChild(summary);
       return true;
     }
+    const visibleRows =
+      previewLimit > 0 && data.length > previewLimit
+        ? data.slice(0, previewLimit)
+        : data;
     const keys = Array.from(
       new Set(
-        data.flatMap((row) =>
+        visibleRows.flatMap((row) =>
           row && typeof row === 'object' ? Object.keys(row) : [],
         ),
       ),
@@ -494,7 +502,7 @@ function renderStructuredSummary(container, resultText) {
     thead.appendChild(headRow);
     table.appendChild(thead);
     const tbody = document.createElement('tbody');
-    data.forEach((row, index) => {
+    visibleRows.forEach((row, index) => {
       const tr = document.createElement('tr');
       for (const key of keys) {
         const td = document.createElement('td');
@@ -513,6 +521,12 @@ function renderStructuredSummary(container, resultText) {
     table.appendChild(tbody);
     scroll.appendChild(table);
     summary.appendChild(scroll);
+    if (visibleRows.length < data.length) {
+      const notice = document.createElement('p');
+      notice.className = 'net-summary-empty';
+      notice.textContent = `Showing first ${visibleRows.length} of ${data.length} records. Full data remains in the output editor and export.`;
+      summary.appendChild(notice);
+    }
   } else if (data && typeof data === 'object') {
     const grid = document.createElement('div');
     grid.className = 'net-summary-grid';
@@ -1284,7 +1298,7 @@ ${
     </div>
     <div class="editor-drop-zone">
       <div class="line-numbers" id="in-lines">1</div>
-      <textarea id="input" aria-label="Tool input" spellcheck="false" placeholder="${t.id === 'date-difference' ? 'Optional raw JSON with start/end, or two ISO dates…' : t.id === 'mime-inspector' ? 'Enter hex byte pairs, text:…, or import a binary file…' : t.id === 'cron-builder' ? 'Enter a five-field cron expression, for example 0 9 * * 1-5…' : "Enter input data here or click 'Example' above…"}"></textarea>
+      <textarea id="input" aria-label="Tool input" spellcheck="false" placeholder="${t.id === 'date-difference' ? 'Optional raw JSON with start/end, or two ISO dates…' : t.id === 'mime-inspector' ? 'Enter hex byte pairs, text:…, or import a binary file…' : t.id === 'cron-builder' ? 'Enter a five-field cron expression, for example 0 9 * * 1-5…' : t.id === 'mock-data-generator' ? 'Enter a JSON configuration with count, seed and schema…' : "Enter input data here or click 'Example' above…"}"></textarea>
     </div>
     ${secondaryHtml}
     <div class="editor-foot">
@@ -1731,7 +1745,19 @@ ${
     let ext = 'txt';
     let mime = 'text/plain';
 
-    if (
+    if (t.id === 'mock-data-generator') {
+      const format = $('#opt-format')?.value;
+      if (format === 'CSV (Sanitized)') {
+        ext = 'csv';
+        mime = 'text/csv';
+      } else if (format === 'SQL INSERT Statements') {
+        ext = 'sql';
+        mime = 'application/sql';
+      } else {
+        ext = 'json';
+        mime = 'application/json';
+      }
+    } else if (
       t.id === 'json' ||
       (t.id.startsWith('json-') &&
         t.id !== 'json-to-ts' &&
@@ -1936,11 +1962,14 @@ ${
             (isConversionTool(t.id) && hasConversionSummary(t.id)) ||
             (isDateTimeTool(t.id) && DATE_TIME_STRUCTURED_TOOL_IDS.has(t.id)) ||
             (isTestingTool(t.id) &&
-              (t.id === 'mime-inspector' || t.id === 'cron-builder'))
+              (t.id === 'mime-inspector' ||
+                t.id === 'cron-builder' ||
+                t.id === 'mock-data-generator'))
           ) {
             const hasSummary = renderStructuredSummary(
               interactiveContainer,
               result,
+              t.id === 'mock-data-generator' ? { previewLimit: 20 } : {},
             );
             interactiveContainer.style.display = hasSummary ? 'block' : 'none';
           }

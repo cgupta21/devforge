@@ -495,3 +495,375 @@ test('Cron Expression Builder validates fields and computes UTC executions', asy
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await verifyWorkspaceLayouts(page, 'cron-builder', browserName);
 });
+
+test('Mock Data Generator validates schemas and exports deterministic fixtures', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'mock-data-generator',
+  );
+  const requests = watchRequests(page);
+  const normalize = (value) => value.replace(/\r\n/g, '\n');
+  const jsonText = (value) => JSON.stringify(value, null, 2);
+
+  await expect(page.locator('#opt-format')).toHaveValue('JSON Array');
+  expect(await page.locator('#opt-format option').allTextContents()).toEqual([
+    'JSON Array',
+    'CSV (Sanitized)',
+    'SQL INSERT Statements',
+  ]);
+  await expect(page.getByLabel('Export Format')).toBeVisible();
+  await expect(
+    page.locator('button.run[data-action="Generate Data"]'),
+  ).toHaveCount(1);
+  await expect(page.locator('#reset')).toHaveCount(1);
+
+  await page.locator('#opt-format').selectOption('CSV (Sanitized)');
+  await expect(page.locator('#status')).toContainText(
+    'Options changed. Run the tool again.',
+  );
+  await expect(page.locator('#output')).toHaveValue('');
+  await page.locator('#reset').click();
+  await expect(page.locator('#opt-format')).toHaveValue('JSON Array');
+  await expect(page.locator('#status')).toContainText('Defaults restored.');
+
+  const expectedDefault = [
+    {
+      id: 1,
+      firstName: 'Sam',
+      lastName: 'Miller',
+      email: 'sam1@example.com',
+      active: true,
+    },
+    {
+      id: 2,
+      firstName: 'Avery',
+      lastName: 'Anderson',
+      email: 'avery2@example.com',
+      active: false,
+    },
+    {
+      id: 3,
+      firstName: 'Jordan',
+      lastName: 'Anderson',
+      email: 'jordan3@example.com',
+      active: true,
+    },
+    {
+      id: 4,
+      firstName: 'Dakota',
+      lastName: 'Taylor',
+      email: 'dakota4@example.com',
+      active: false,
+    },
+    {
+      id: 5,
+      firstName: 'Morgan',
+      lastName: 'Smith',
+      email: 'morgan5@example.com',
+      active: true,
+    },
+  ];
+  const defaultOutput = normalize(
+    await runTool(page, 'Generate Data', { input: '' }),
+  );
+  expect(defaultOutput).toBe(jsonText(expectedDefault));
+  expect(JSON.parse(defaultOutput)).toEqual(expectedDefault);
+  expect(await page.locator('#interactive-container')).toBeVisible();
+  expect(await page.locator('.net-summary-table tbody tr')).toHaveCount(5);
+
+  const seededConfig = JSON.stringify({
+    count: 3,
+    seed: 'fixed-seed',
+    schema: {
+      id: 'id',
+      firstName: 'firstName',
+      lastName: 'lastName',
+      email: 'email',
+      city: 'city',
+      active: 'boolean',
+      n: 'integer',
+      tag: 'phone',
+    },
+  });
+  const expectedSeeded = [
+    {
+      id: 1,
+      firstName: 'Dakota',
+      lastName: 'Johnson',
+      email: 'dakota1@example.com',
+      city: 'Blüdhaven',
+      active: true,
+      n: 480,
+      tag: '+1-555-1001',
+    },
+    {
+      id: 2,
+      firstName: 'Sam',
+      lastName: 'Wilson',
+      email: 'sam2@example.com',
+      city: 'Gotham',
+      active: true,
+      n: 420,
+      tag: '+1-555-1002',
+    },
+    {
+      id: 3,
+      firstName: 'Riley',
+      lastName: 'Jones',
+      email: 'riley3@example.com',
+      city: 'Coast City',
+      active: true,
+      n: 441,
+      tag: '+1-555-1003',
+    },
+  ];
+  expect(
+    normalize(await runTool(page, 'Generate Data', { input: seededConfig })),
+  ).toBe(jsonText(expectedSeeded));
+  expect(
+    normalize(await runTool(page, 'Generate Data', { input: seededConfig })),
+  ).toBe(jsonText(expectedSeeded));
+
+  const typedConfig = JSON.stringify({
+    count: 2,
+    seed: 'type-seed',
+    schema: {
+      id: 'id',
+      name: 'firstName',
+      alias: 'username',
+      blob: { type: 'string', length: 6 },
+      score: { type: 'integer', min: 5, max: 7 },
+      flag: 'boolean',
+      empty: 'null',
+      tags: {
+        type: 'array',
+        length: 2,
+        items: { type: 'integer', min: 1, max: 3 },
+      },
+      profile: { type: 'nested', schema: { city: 'city', active: 'boolean' } },
+      code: 'uuid',
+      day: 'date',
+      phone: 'phone',
+      choice: { type: 'enum', values: ['=1+1', '@evil', 'plain'] },
+    },
+  });
+  const typedOutput = normalize(
+    await runTool(page, 'Generate Data', { input: typedConfig }),
+  );
+  const typed = JSON.parse(typedOutput);
+  expect(typed).toEqual([
+    {
+      id: 1,
+      name: 'Casey',
+      alias: 'casey1',
+      blob: '38WKtC',
+      score: 7,
+      flag: false,
+      empty: null,
+      tags: [2, 2],
+      profile: { city: 'Central City', active: false },
+      code: '4043b8e3-8421-4e82-95a0-147a1e6d12d4',
+      day: '2025-01-28',
+      phone: '+1-555-1001',
+      choice: '=1+1',
+    },
+    {
+      id: 2,
+      name: 'Alex',
+      alias: 'alex2',
+      blob: 'wGWYPf',
+      score: 5,
+      flag: false,
+      empty: null,
+      tags: [3, 2],
+      profile: { city: 'Gotham', active: false },
+      code: 'b2b745b6-dcc4-48e6-9c92-0728a9cbc4d4',
+      day: '2024-05-21',
+      phone: '+1-555-1002',
+      choice: 'plain',
+    },
+  ]);
+  expect(typed[0].blob).toHaveLength(6);
+  expect(typed[0].score).toBeGreaterThanOrEqual(5);
+  expect(typed[0].score).toBeLessThanOrEqual(7);
+  expect(typed[0].tags).toHaveLength(2);
+  expect(typed[0].empty).toBeNull();
+  expect(await page.locator('#interactive-container')).toContainText('profile');
+
+  const formulaConfig = JSON.stringify({
+    count: 3,
+    seed: 'csv-seed',
+    schema: {
+      id: 'id',
+      formula: { type: 'enum', values: ['=1+1', '@evil', '+bad'] },
+      quote: { type: 'enum', values: ["O'Reilly", 'say "hi"', 'plain'] },
+      nested: { type: 'array', length: 1, items: 'boolean' },
+      nothing: 'null',
+    },
+  });
+  const expectedCsv = [
+    'id,formula,quote,nested,nothing',
+    '"1","\'+bad","say ""hi""","[true]",""',
+    '"2","\'+bad","O\'Reilly","[false]",""',
+    '"3","\'@evil","say ""hi""","[true]",""',
+  ].join('\n');
+  const csvOutput = normalize(
+    await runTool(page, 'Generate Data', {
+      input: formulaConfig,
+      options: { format: 'CSV (Sanitized)' },
+    }),
+  );
+  expect(csvOutput).toBe(expectedCsv);
+  await expectDownload(page, 'mock-data-generator-export.csv', expectedCsv);
+  await expect(page.locator('#interactive-container')).toBeHidden();
+
+  const expectedSql = [
+    "INSERT INTO mock_table (id, formula, quote, nested, nothing) VALUES (1, '+bad', 'say \"hi\"', '[true]', NULL);",
+    "INSERT INTO mock_table (id, formula, quote, nested, nothing) VALUES (2, '+bad', 'O''Reilly', '[false]', NULL);",
+    "INSERT INTO mock_table (id, formula, quote, nested, nothing) VALUES (3, '@evil', 'say \"hi\"', '[true]', NULL);",
+  ].join('\n');
+  const sqlOutput = normalize(
+    await runTool(page, 'Generate Data', {
+      input: formulaConfig,
+      options: { format: 'SQL INSERT Statements' },
+    }),
+  );
+  expect(sqlOutput).toBe(expectedSql);
+  await expectDownload(page, 'mock-data-generator-export.sql', expectedSql);
+
+  const differentSeed = JSON.stringify({
+    count: 2,
+    seed: 'other-seed',
+    schema: { n: 'integer' },
+  });
+  const sameSeed = JSON.stringify({
+    count: 2,
+    seed: 'same-seed',
+    schema: { n: 'integer' },
+  });
+  expect(
+    normalize(
+      await runTool(page, 'Generate Data', {
+        input: sameSeed,
+        options: { format: 'JSON Array' },
+      }),
+    ),
+  ).toBe(jsonText([{ n: 793 }, { n: 32 }]));
+  expect(
+    normalize(
+      await runTool(page, 'Generate Data', {
+        input: differentSeed,
+        options: { format: 'JSON Array' },
+      }),
+    ),
+  ).toBe(jsonText([{ n: 353 }, { n: 124 }]));
+
+  const maxOutput = normalize(
+    await runTool(page, 'Generate Data', {
+      input: JSON.stringify({
+        count: 100,
+        seed: 'max-seed',
+        schema: { id: 'id' },
+      }),
+    }),
+  );
+  const maxRows = JSON.parse(maxOutput);
+  expect(maxRows).toHaveLength(100);
+  expect(maxRows[0]).toEqual({ id: 1 });
+  expect(maxRows[99]).toEqual({ id: 100 });
+  expect(await page.locator('#interactive-container')).toBeVisible();
+  await expect(page.locator('.net-summary-table tbody tr')).toHaveCount(20);
+  await expect(page.locator('#interactive-container')).toContainText(
+    'Showing first 20 of 100 records. Full data remains in the output editor and export.',
+  );
+
+  await expectFailure(page, 'Generate Data', { input: '{' });
+  await expectFailure(page, 'Generate Data', { input: '[]' });
+  await expectFailure(page, 'Generate Data', {
+    input: JSON.stringify({ count: 0, schema: { id: 'id' } }),
+  });
+  await expectFailure(page, 'Generate Data', {
+    input: JSON.stringify({ count: 101, schema: { id: 'id' } }),
+  });
+  await expectFailure(page, 'Generate Data', {
+    input: JSON.stringify({ count: 1.5, schema: { id: 'id' } }),
+  });
+  await expectFailure(page, 'Generate Data', {
+    input: JSON.stringify({ count: '5', schema: { id: 'id' } }),
+  });
+  await expectFailure(page, 'Generate Data', {
+    input: JSON.stringify({ seed: 42, schema: { id: 'id' } }),
+  });
+  await expectFailure(page, 'Generate Data', {
+    input: JSON.stringify({ schema: { '=1+1': 'id' } }),
+  });
+  await expectFailure(page, 'Generate Data', {
+    input: JSON.stringify({ schema: { bad: 'unknown' } }),
+  });
+  await expectFailure(page, 'Generate Data', {
+    input: JSON.stringify({
+      schema: { bad: { type: 'integer', min: 10, max: 5 } },
+    }),
+  });
+  await expectFailure(page, 'Generate Data', {
+    input: JSON.stringify({ schema: { bad: { type: 'string', length: 65 } } }),
+  });
+  await expectFailure(page, 'Generate Data', {
+    input: JSON.stringify({
+      schema: { bad: { type: 'array', length: 11, items: 'id' } },
+    }),
+  });
+  await expectFailure(page, 'Generate Data', {
+    input: JSON.stringify({ schema: { bad: { type: 'enum', values: [] } } }),
+  });
+  await page.locator('#input').fill('');
+  await page.evaluate(() => {
+    const select = document.querySelector('#opt-format');
+    select.value = 'not-an-option';
+    select.dispatchEvent(new Event('input', { bubbles: true }));
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await page.locator('button.run[data-action="Generate Data"]').click();
+  await expect(page.locator('#status')).toContainText('Error:', {
+    timeout: 15000,
+  });
+  await expect(page.locator('#output')).toHaveValue('');
+  await page.locator('#reset').click();
+
+  await page.locator('#example').click();
+  await expect(page.locator('#input')).toHaveValue(/devforge-2026/);
+  await expect(page.locator('#status')).toContainText(
+    'Input changed. Run the tool again.',
+  );
+
+  await runTool(page, 'Generate Data', { input: seededConfig });
+  await page.locator('#input').fill('{"count":1,"schema":{"id":"id"}}');
+  await expect(page.locator('#status')).toContainText(
+    'Input changed. Run the tool again.',
+  );
+  await expect(page.locator('#output')).toHaveValue('');
+
+  await runTool(page, 'Generate Data', { input: seededConfig });
+  await page.locator('#opt-format').selectOption('CSV (Sanitized)');
+  await expect(page.locator('#status')).toContainText(
+    'Options changed. Run the tool again.',
+  );
+  await expect(page.locator('#output')).toHaveValue('');
+
+  await page.locator('#clear').click();
+  await expect(page.locator('#input')).toHaveValue('');
+  await expect(page.locator('#output')).toHaveValue('');
+  await page.locator('#reset').click();
+  await expect(page.locator('#opt-format')).toHaveValue('JSON Array');
+
+  const finalOutput = normalize(
+    await runTool(page, 'Generate Data', { input: seededConfig }),
+  );
+  await expectClipboard(context, page, finalOutput);
+  await expectDownload(page, 'mock-data-generator-export.json', finalOutput);
+  await expectLocalOnly(page, requests);
+  expect(errors).toEqual([]);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await verifyWorkspaceLayouts(page, 'mock-data-generator', browserName);
+});
