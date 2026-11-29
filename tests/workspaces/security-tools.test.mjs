@@ -134,3 +134,72 @@ test('multi-hash computes independently verified SHA-1/256/384/512 in every form
   await verifyWorkspaceLayouts(page, 'multi-hash', browserName);
   expect(errors).toEqual([]);
 });
+
+test('file-checksum hashes text and local binary files with independent digests', async (t) => {
+  const { page, errors } = await openWorkspace(t, session, 'file-checksum');
+  const content = page.locator('#fc-content');
+  const algorithm = page.locator('#fc-algorithm');
+  const expected = page.locator('#fc-expected');
+  const output = page.locator('#fc-output');
+  const text = 'DevForge Release Asset v4.0.0\nSigned Build Output';
+
+  const digest = (value, algo, encoding = 'hex') =>
+    createHash(algo.toLowerCase().replace('-', ''))
+      .update(value, 'utf8')
+      .digest(encoding);
+
+  await page.locator('#fc-run').click();
+  await expect(output).toHaveValue(/"status": "CALCULATED"/);
+  let result = JSON.parse(await output.inputValue());
+  expect(result.checksum).toBe(digest(text, 'SHA-256'));
+  expect(result.isMatch).toBeNull();
+
+  for (const algo of ['SHA-384', 'SHA-512']) {
+    await algorithm.selectOption(algo);
+    await page.locator('#fc-run').click();
+    await expect(output).toHaveValue(/"status": "CALCULATED"/);
+    result = JSON.parse(await output.inputValue());
+    expect(result.checksum).toBe(digest(text, algo));
+  }
+
+  await algorithm.selectOption('SHA-256');
+  await expected.fill(digest(text, 'SHA-256').toUpperCase());
+  await page.locator('#fc-run').click();
+  await expect(page.locator('#fc-badge')).toHaveText('MATCH');
+  result = JSON.parse(await output.inputValue());
+  expect(result.isMatch).toBe(true);
+  expect(result.status).toBe('MATCH');
+
+  await expected.fill('00'.repeat(32));
+  await page.locator('#fc-run').click();
+  await expect(page.locator('#fc-badge')).toHaveText('MISMATCH');
+  result = JSON.parse(await output.inputValue());
+  expect(result.isMatch).toBe(false);
+
+  await expected.fill('');
+  const binary = Buffer.from([0, 1, 2, 255, 254, 128, 65, 66]);
+  await page.locator('#fc-file').setInputFiles({
+    name: 'sample.bin',
+    mimeType: 'application/octet-stream',
+    buffer: binary,
+  });
+  await expect(page.locator('#fc-file-name')).toContainText('8 bytes');
+  await page.locator('#fc-run').click();
+  await expect(output).toHaveValue(/"status": "CALCULATED"/);
+  result = JSON.parse(await output.inputValue());
+  expect(result.checksum).toBe(
+    createHash('sha256').update(binary).digest('hex'),
+  );
+  expect(result.byteCount).toBe(8);
+
+  await page.locator('#fc-clear').click();
+  expect(await content.inputValue()).toBe('');
+  expect(await output.inputValue()).toBe('');
+
+  await page.locator('#fc-reset').click();
+  expect(await content.inputValue()).toBe(text);
+  expect(await algorithm.inputValue()).toBe('SHA-256');
+
+  await verifyWorkspaceLayouts(page, 'file-checksum', browserName);
+  expect(errors).toEqual([]);
+});
