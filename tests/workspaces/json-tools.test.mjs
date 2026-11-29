@@ -422,3 +422,114 @@ test('json tree renders the original hierarchy with safe searchable nodes', asyn
   await verifyWorkspaceLayouts(page, 'json-tree', browserName);
   expect(errors).toEqual([]);
 });
+
+test('json diff reports structural changes independent of key order', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'json-diff',
+  );
+  const input = page.locator('#input');
+  const secondary = page.locator('#secondary-input');
+  const output = page.locator('#output');
+  const status = page.locator('#status');
+  const run = page.locator('button.run[data-action="Compare JSON"]');
+
+  const original = {
+    app: 'DevForge',
+    config: { theme: 'dark', retries: 2 },
+    tags: ['alpha', 'beta'],
+    note: '安全 "quoted" \\ backslash\nline',
+  };
+  const modified = {
+    note: '安全 "changed" \\ backslash\nline',
+    tags: ['alpha', 'gamma', 'beta'],
+    config: { retries: 3, theme: 'dark', locale: 'en-US' },
+    active: true,
+    app: 'DevForge',
+  };
+  const expected = [
+    '# JSON Diff Report',
+    'Differences detected: 6 (3 added, 0 removed, 3 modified)',
+    '',
+    '~ [MODIFIED] config.retries: 2 -> 3',
+    '+ [ADDED]    config.locale: "en-US"',
+    '~ [MODIFIED] tags[1]: "beta" -> "gamma"',
+    '+ [ADDED]    tags[2]: "beta"',
+    `~ [MODIFIED] note: ${JSON.stringify(original.note)} -> ${JSON.stringify(modified.note)}`,
+    '+ [ADDED]    active: true',
+  ].join('\n');
+
+  await input.fill(JSON.stringify(original, null, 2));
+  await secondary.fill(JSON.stringify(modified, null, 2));
+  await run.click();
+  await expect(output).toHaveValue(expected);
+  await expect(status).toContainText('Completed');
+
+  await run.click();
+  await expect(output).toHaveValue(expected);
+
+  await page.locator('#copy').click();
+  await expectClipboard(context, page, expected);
+
+  const pending = page.waitForEvent('download');
+  await page.locator('#download').click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toBe('json-diff-export.json');
+  expect(await readFile(await download.path(), 'utf8')).toBe(expected);
+
+  await secondary.fill('');
+  await input.fill(JSON.stringify({ original: { a: 1 }, modified: { a: 2 } }));
+  await run.click();
+  await expect(output).toHaveValue(
+    [
+      '# JSON Diff Report',
+      'Differences detected: 1 (0 added, 0 removed, 1 modified)',
+      '',
+      '~ [MODIFIED] a: 1 -> 2',
+    ].join('\n'),
+  );
+
+  await input.fill('{}');
+  await secondary.fill(
+    '{"__proto__":{"polluted":true},"constructor":"safe","prototype":"ok"}',
+  );
+  await run.click();
+  await expect(output).toHaveValue(/Differences detected: 3 \(3 added/);
+  const unsafeReport = await output.inputValue();
+  expect(unsafeReport).toContain('+ [ADDED]    __proto__: {"polluted":true}');
+  expect(unsafeReport).toContain('+ [ADDED]    constructor: "safe"');
+  expect(unsafeReport).toContain('+ [ADDED]    prototype: "ok"');
+  expect(unsafeReport).not.toContain('~ [MODIFIED] constructor');
+  expect(await page.evaluate(() => Object.prototype.polluted)).toBeUndefined();
+  expect(await page.evaluate(() => typeof Object.prototype.constructor)).toBe(
+    'function',
+  );
+
+  await input.fill('{"a":1}');
+  await secondary.fill('{"a":2,}');
+  await run.click();
+  await expect(status).toContainText('Error:');
+  expect(await output.inputValue()).toBe('');
+
+  await input.fill('');
+  await secondary.fill('{"a":1}');
+  await run.click();
+  await expect(status).toContainText('Error:');
+  expect(await output.inputValue()).toBe('');
+
+  await input.fill(JSON.stringify(original));
+  await secondary.fill(JSON.stringify(modified));
+  await run.click();
+  await expect(output).toHaveValue(expected);
+
+  await page.locator('#clear').click();
+  expect(await input.inputValue()).toBe('');
+  expect(await secondary.inputValue()).toBe('');
+  expect(await output.inputValue()).toBe('');
+  await page.locator('#reset').click();
+  expect(await output.inputValue()).toBe('');
+
+  await verifyWorkspaceLayouts(page, 'json-diff', browserName);
+  expect(errors).toEqual([]);
+});

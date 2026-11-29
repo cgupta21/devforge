@@ -658,6 +658,25 @@ function openTool(t) {
       `</div>`;
   }
 
+  const secondaryDocument = {
+    'json-diff': {
+      label: 'MODIFIED JSON',
+      ariaLabel: 'Modified JSON input',
+      placeholder: 'Paste the modified JSON document…',
+    },
+    'json-schema': {
+      label: 'JSON SCHEMA',
+      ariaLabel: 'JSON Schema input',
+      placeholder: 'Paste the JSON Schema document…',
+    },
+  }[t.id];
+  const secondaryHtml = secondaryDocument
+    ? `<div class="json-secondary-field">
+        <label for="secondary-input">${secondaryDocument.label}</label>
+        <textarea id="secondary-input" aria-label="${secondaryDocument.ariaLabel}" spellcheck="false" placeholder="${secondaryDocument.placeholder}"></textarea>
+      </div>`
+    : '';
+
   let viewTabsHtml = '';
   if (t.id === 'json-tree') {
     viewTabsHtml = `
@@ -750,6 +769,7 @@ ${
       <div class="line-numbers" id="in-lines">1</div>
       <textarea id="input" aria-label="Tool input" spellcheck="false" placeholder="Enter input data here or click 'Example' above…"></textarea>
     </div>
+    ${secondaryHtml}
     <div class="editor-foot">
       <span class="cursor-pos" id="in-cursor">Ln 1, Col 1</span>
     </div>
@@ -805,6 +825,7 @@ ${
 
   const input = $('#input');
   enhanceTextareaKeyboard(input);
+  const secondaryInput = $('#secondary-input');
   const output = $('#output');
   const inLines = $('#in-lines');
   const outLines = $('#out-lines');
@@ -825,6 +846,35 @@ ${
     interactiveContainer.style.display = 'none';
     editorsArea.style.display = 'grid';
     status(message, state);
+  }
+
+  function applyJsonDocument(value) {
+    const pairKeys = {
+      'json-diff': ['original', 'modified'],
+      'json-schema': ['data', 'schema'],
+    };
+    const keys = pairKeys[t.id];
+    if (keys && secondaryInput && value.trim()) {
+      try {
+        const parsed = JSON.parse(value);
+        if (
+          parsed &&
+          typeof parsed === 'object' &&
+          keys[0] in parsed &&
+          keys[1] in parsed
+        ) {
+          input.value = JSON.stringify(parsed[keys[0]], null, 2);
+          secondaryInput.value = JSON.stringify(parsed[keys[1]], null, 2);
+          input.dispatchEvent(new Event('input'));
+          secondaryInput.dispatchEvent(new Event('input'));
+          return;
+        }
+      } catch {
+        // Fall through to the literal input value.
+      }
+    }
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
   }
 
   function updateLineNumbers(textarea, lineEl) {
@@ -858,6 +908,12 @@ ${
     updateCursorPos(input, inCursor);
     if (isJsonTool(t.id)) clearJsonResult('Input changed. Run the tool again.');
   };
+
+  if (secondaryInput) {
+    secondaryInput.addEventListener('input', () =>
+      clearJsonResult('Secondary input changed. Run the tool again.'),
+    );
+  }
 
   input.addEventListener('keyup', () => updateCursorPos(input, inCursor));
   input.addEventListener('click', () => updateCursorPos(input, inCursor));
@@ -909,9 +965,11 @@ ${
     document
       .querySelectorAll('.toolbar-options input, .toolbar-options select')
       .forEach((control) => {
-        control.addEventListener('change', () =>
-          clearJsonResult('Options changed. Run the tool again.'),
-        );
+        for (const eventName of ['input', 'change']) {
+          control.addEventListener(eventName, () =>
+            clearJsonResult('Options changed. Run the tool again.'),
+          );
+        }
       });
   }
 
@@ -945,13 +1003,13 @@ ${
   }
 
   $('#example').onclick = () => {
-    input.value = t.example;
-    input.dispatchEvent(new Event('input'));
+    applyJsonDocument(t.example);
   };
 
   $('#clear').onclick = () => {
     stop();
     input.value = '';
+    if (secondaryInput) secondaryInput.value = '';
     output.value = '';
     interactiveContainer.innerHTML = '';
     interactiveContainer.style.display = 'none';
@@ -967,6 +1025,7 @@ ${
     resetButton.onclick = () => {
       stop();
       input.value = '';
+      if (secondaryInput) secondaryInput.value = '';
       if (t.id === 'json') {
         const indentEl = $('#opt-indent');
         const sortKeysEl = $('#opt-sortKeys');
@@ -987,8 +1046,7 @@ ${
       return;
     }
 
-    input.value = await file.text();
-    input.dispatchEvent(new Event('input'));
+    applyJsonDocument(await file.text());
   };
 
   $('#copy').onclick = async () => {
@@ -1009,7 +1067,8 @@ ${
 
     if (
       t.id === 'json' ||
-      t.id.startsWith('json-') ||
+      (t.id.startsWith('json-') && t.id !== 'json-to-ts') ||
+      t.id === 'jsonpath' ||
       t.id === 'yaml-to-json' ||
       t.id === 'csv-to-json' ||
       t.id === 'xml-to-json' ||
@@ -1046,7 +1105,7 @@ ${
     } else if (t.id === 'js-formatter' || t.id === 'js-minifier') {
       ext = 'js';
       mime = 'application/javascript';
-    } else if (t.id === 'ts-formatter') {
+    } else if (t.id === 'ts-formatter' || t.id === 'json-to-ts') {
       ext = 'ts';
       mime = 'application/typescript';
     } else if (t.id === 'sql-formatter') {
@@ -1078,6 +1137,7 @@ ${
       if (isJsonTool(t.id)) {
         try {
           checkInputLimits(input.value);
+          if (secondaryInput) checkInputLimits(secondaryInput.value);
         } catch (error) {
           status(`Error: ${error.message}`, 'error', opInfo.type, opInfo);
           return;
@@ -1106,6 +1166,17 @@ ${
       if (sortKeysEl) {
         opts.sortKeys = sortKeysEl.checked;
       }
+      const rootNameEl = $('#opt-rootName');
+      if (rootNameEl) {
+        opts.rootName = rootNameEl.value;
+      }
+
+      const jsonWorkerArg =
+        t.id === 'jsonpath'
+          ? $('#opt-path')?.value
+          : secondaryInput
+            ? secondaryInput.value
+            : undefined;
 
       worker = new Worker(new URL('./worker.js', import.meta.url), {
         type: 'module',
@@ -1185,6 +1256,7 @@ ${
         action: isJsonTool(t.id) ? JSON_ACTION_MAP[action] || action : action,
         options: opts,
         indent: opts.indent || 2,
+        secondaryInput: jsonWorkerArg,
       });
     };
   });
