@@ -25,12 +25,26 @@ This report is in progress. The existing route suite opened all 100 registered t
 - Four ignored screenshots in screenshots/workspace-redesign show QR success at 375 and 1440 px in both themes. The narrow Forge Engine output-stream sample is ellipsized and stage labels are crowded. A shared geometry and zoom review is pending.
 - The recovery build reported 92.34 kB gzip for the main JavaScript bundle. The first QR repair build reported 93.36 kB gzip. A final performance run is pending.
 
+### Password evidence
+
+- The recovered workspace failed its default generation status check. The repair connects the live status, restores the dynamic loader export and exposes existing count and custom-exclusion support in an Advanced options section.
+- Chromium 159, Firefox 159 and WebKit 27.2 each passed 18 Generator checks with exit 0, including the QR regression. Password tests exercised default, 8 and 128 characters, four character classes, exclusions, a deterministic one-character alphabet, 100 results, invalid input, reset, navigation, masking and clear. Chromium also verified Clipboard contents.
+- Both themes fit at the seven planned widths. Four ignored screenshots show a masked 32-character result at 375 and 1440 px in both themes. Clipboard readback in Firefox and WebKit and browser zoom remain pending.
+- The Password changes include src/main.js, src/style.css, src/components/previews/visual-workspace.js, src/core/tool-loader.js, src/tools/generators/password.js, src/tools.test.js and tests/workspaces/generators.test.mjs.
+
+## Checkpoints and preview
+
+- Recovery 67e4fe498d1b1a467cb0160d5110d495909b7282.
+- QR ba7cf5867f7de12eedf8c7d4d91cf4e828494a0c.
+- Feature branch feature/workspace-redesign. Both main and origin/main point to 5cd92a880a64f8e911dd3b2fffde78e2f084100c.
+- Local preview http://127.0.0.1:4175/. Resume with Random Token Generator.
+
 ## Per-tool results
 
 | Tool                           | ID                    | Category        | Functional verification | Responsive verification | Browser coverage          | Evidence and limitations                                                                                                                                                                                 |
 | ------------------------------ | --------------------- | --------------- | ----------------------- | ----------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | QR Code Generator              | qr-generator          | Generators      | FUNCTIONALLY VERIFIED   | FUNCTIONALLY VERIFIED   | Chromium, Firefox, WebKit | Seven content types decoded. PNG/SVG downloads verified in all three browsers, image/SVG clipboard readback in Chromium. Both themes fit seven widths. Browser zoom and full keyboard traversal pending. |
-| Password Generator             | password              | Generators      | PENDING                 | PENDING                 | —                         | Dedicated UI uses the engine directly. The dynamic loader returns undefined.                                                                                                                             |
+| Password Generator             | password              | Generators      | FUNCTIONALLY VERIFIED   | FUNCTIONALLY VERIFIED   | Chromium, Firefox, WebKit | Character classes, exclusions, regeneration, masking, batch, reset and clear verified. Chromium clipboard readback passed. Both themes fit seven widths.                                                 |
 | Random Token Generator         | token                 | Generators      | PENDING                 | PENDING                 | —                         | Dedicated UI uses the engine directly. The dynamic loader returns undefined.                                                                                                                             |
 | NanoID Generator               | nanoid                | Generators      | PENDING                 | PENDING                 | —                         | The implementation ID is nanoid-generator while the metadata and route use nanoid.                                                                                                                       |
 | Secure Random Number Generator | secure-random         | Generators      | PENDING                 | PENDING                 | —                         | Pending source review and browser coverage                                                                                                                                                               |

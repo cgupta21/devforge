@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { tools } from './tools.js';
+import { loadToolById } from './core/tool-loader.js';
 
 const run = (id, ...args) => {
   const tool = tools.find((t) => t.id === id);
@@ -820,6 +821,26 @@ test('Tool 44: Password Generator (length, character sets, no ambiguous, invalid
         symbols: false,
       }),
     /At least one character category/i,
+  );
+});
+
+test('Password Generator canonical loader supports batch and custom exclusions', async () => {
+  const tool = await loadToolById('password');
+  const options = {
+    length: 8,
+    uppercase: false,
+    lowercase: false,
+    symbols: false,
+    customExclude: '012345678',
+    count: 2,
+  };
+  assert.equal(
+    tool.run('', 'Generate Passwords', options),
+    '99999999\n99999999',
+  );
+  assert.throws(
+    () => tool.run('', 'Generate Passwords', { ...options, count: 1.5 }),
+    /Count must be between 1 and 100/,
   );
 });
 

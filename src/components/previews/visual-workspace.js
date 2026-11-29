@@ -59,7 +59,10 @@ import {
 } from '../../tools/qr/qr-generator.js';
 import { copyToClipboard, downloadFile } from '../../core/file-utils.js';
 import { updateMachineState } from '../machine.js';
-import { generatePassword } from '../../tools/generators/password.js';
+import {
+  estimatePasswordEntropy,
+  passwordGeneratorTool,
+} from '../../tools/generators/password.js';
 import { randomTokenTool } from '../../tools/generators/token.js';
 import { nanoIdTool } from '../../tools/generators/nanoid.js';
 import { secureRandomTool } from '../../tools/generators/secure-random.js';
@@ -4006,6 +4009,7 @@ export function mountVisualTool(
 
   // ── 10. Password Generator ───────────────────────────────────────
   else if (tool.id === 'password') {
+    wrapper.classList.add('password-workspace');
     const state = {
       length: 16,
       uppercase: true,
@@ -4017,6 +4021,7 @@ export function mountVisualTool(
       currentPassword: '',
       isStale: false,
     };
+    let revision = 0;
 
     const lenWrap = document.createElement('div');
     lenWrap.className = 'visual-control slider-control';
@@ -4061,6 +4066,23 @@ export function mountVisualTool(
     );
     controlsCol.appendChild(checksWrap);
 
+    const advanced = document.createElement('details');
+    advanced.className = 'pw-advanced';
+    advanced.innerHTML = `
+      <summary>Advanced options</summary>
+      <div class="qr-field">
+        <label for="pw-count">Password count (1–100)</label>
+        <input id="pw-count" type="number" min="1" max="100" step="1" value="1" />
+      </div>
+      <div class="qr-field">
+        <label for="pw-excluded">Additional characters to exclude</label>
+        <input id="pw-excluded" type="text" spellcheck="false" placeholder="Example: {}[]" />
+      </div>
+    `;
+    controlsCol.appendChild(advanced);
+    const countInput = advanced.querySelector('#pw-count');
+    const excludedInput = advanced.querySelector('#pw-excluded');
+
     const btnRow = document.createElement('div');
     btnRow.className = 'qr-btn-row';
     const genBtn = document.createElement('button');
@@ -4081,24 +4103,47 @@ export function mountVisualTool(
     previewCol.innerHTML = `
       <div class="pw-preview-panel">
         <div class="pw-output-box">
-          <input type="text" class="pw-output-input" readonly aria-label="Generated password" placeholder="Click Generate Password" />
+          <input type="text" class="pw-output-input" readonly spellcheck="false" aria-label="Generated password" placeholder="Click Generate Password" />
+          <textarea class="pw-output-input pw-output-multiple" readonly spellcheck="false" aria-label="Generated passwords" rows="5" hidden></textarea>
           <button type="button" class="btn-secondary pw-toggle-vis">Hide</button>
         </div>
         <div class="pw-strength-badge" hidden></div>
         <div class="qr-status" role="status" aria-live="polite">Ready</div>
         <div class="qr-actions">
           <button type="button" class="primary pw-copy-btn" disabled>Copy Password</button>
+          <button type="button" class="btn-secondary pw-clear-btn" disabled>Clear</button>
         </div>
       </div>
     `;
 
     const outInp = previewCol.querySelector('.pw-output-input');
+    const bulkOutput = previewCol.querySelector('.pw-output-multiple');
     const toggleVisBtn = previewCol.querySelector('.pw-toggle-vis');
     const strengthEl = previewCol.querySelector('.pw-strength-badge');
-    const statusEl = previewCol.querySelector('.pw-status');
+    const statusEl = previewCol.querySelector('[role="status"]');
     const copyBtn = previewCol.querySelector('.pw-copy-btn');
+    const clearBtn = previewCol.querySelector('.pw-clear-btn');
+
+    const renderPassword = () => {
+      const multiple = state.currentPassword.includes('\n');
+      outInp.hidden = multiple;
+      outInp.value = multiple ? '' : state.currentPassword;
+      outInp.type = state.revealed ? 'text' : 'password';
+      bulkOutput.hidden = !multiple;
+      bulkOutput.value = multiple
+        ? state.revealed
+          ? state.currentPassword
+          : state.currentPassword.replace(/[^\n]/g, '•')
+        : '';
+      toggleVisBtn.disabled = !state.currentPassword;
+      toggleVisBtn.textContent = state.revealed ? 'Hide' : 'Show';
+      copyBtn.textContent = multiple ? 'Copy Passwords' : 'Copy Password';
+      copyBtn.disabled = !state.currentPassword || state.isStale;
+      clearBtn.disabled = !state.currentPassword;
+    };
 
     const markPwStale = () => {
+      revision++;
       if (!state.currentPassword) return;
       state.isStale = true;
       copyBtn.disabled = true;
@@ -4114,19 +4159,15 @@ export function mountVisualTool(
     };
     numEl.oninput = () => {
       state.length = Number(numEl.value);
-      if (state.length >= 8 && state.length <= 128) {
+      if (numEl.value && numEl.validity.valid) {
         rangeEl.value = String(state.length);
       }
       markPwStale();
     };
+    countInput.oninput = markPwStale;
+    excludedInput.oninput = markPwStale;
 
-    const estimateStrength = (len, opts) => {
-      let pool = 0;
-      if (opts.uppercase) pool += 26;
-      if (opts.lowercase) pool += 26;
-      if (opts.numbers) pool += 10;
-      if (opts.symbols) pool += 26;
-      const entropy = len * Math.log2(Math.max(pool, 1));
+    const estimateStrength = (entropy) => {
       if (entropy < 45) return { label: 'Weak', cls: 'is-weak' };
       if (entropy < 65) return { label: 'Moderate', cls: 'is-moderate' };
       if (entropy < 90) return { label: 'Strong', cls: 'is-strong' };
@@ -4134,38 +4175,45 @@ export function mountVisualTool(
     };
 
     const runGenerate = () => {
+      revision++;
       updateMachineState(document, 'processing', 'generation');
       try {
-        const pw = generatePassword({
+        const count = Number(countInput.value);
+        const options = {
           length: state.length,
           uppercase: state.uppercase,
           lowercase: state.lowercase,
           numbers: state.numbers,
           symbols: state.symbols,
           excludeAmbiguous: state.excludeAmbiguous,
-        });
-        state.currentPassword = pw;
+          customExclude: excludedInput.value,
+          count,
+        };
+        state.currentPassword = passwordGeneratorTool.run(
+          '',
+          'Generate Passwords',
+          options,
+        );
         state.isStale = false;
-        outInp.value = pw;
-        outInp.type = state.revealed ? 'text' : 'password';
-        outInp.classList.remove('is-revealing');
-        void outInp.offsetWidth;
-        outInp.classList.add('is-revealing');
+        renderPassword();
 
-        const st = estimateStrength(state.length, state);
+        const st = estimateStrength(
+          estimatePasswordEntropy(state.length, options),
+        );
         strengthEl.hidden = false;
         strengthEl.className = `pw-strength-badge ${st.cls}`;
         strengthEl.textContent = `Estimated strength: ${st.label}`;
 
-        copyBtn.disabled = false;
         statusEl.className = 'qr-status is-success';
-        statusEl.innerHTML = `&#10004; Generated ${state.length}-character password`;
+        statusEl.textContent =
+          count === 1
+            ? `Generated ${state.length}-character password`
+            : `Generated ${count} passwords with ${state.length} characters each`;
         updateMachineState(document, 'completed', 'generation');
       } catch (err) {
         state.currentPassword = '';
-        outInp.value = '';
+        renderPassword();
         strengthEl.hidden = true;
-        copyBtn.disabled = true;
         statusEl.className = 'qr-status is-error';
         statusEl.textContent = err.message || 'Failed to generate password.';
         updateMachineState(document, 'error', 'generation');
@@ -4189,25 +4237,36 @@ export function mountVisualTool(
       checksWrap.querySelector('#pw-nums').checked = true;
       checksWrap.querySelector('#pw-syms').checked = true;
       checksWrap.querySelector('#pw-ambig').checked = false;
+      countInput.value = '1';
+      excludedInput.value = '';
       runGenerate();
     };
 
     toggleVisBtn.onclick = () => {
       state.revealed = !state.revealed;
-      outInp.type = state.revealed ? 'text' : 'password';
-      toggleVisBtn.textContent = state.revealed ? 'Hide' : 'Show';
+      renderPassword();
+    };
+
+    clearBtn.onclick = () => {
+      revision++;
+      state.currentPassword = '';
+      renderPassword();
+      strengthEl.hidden = true;
+      statusEl.className = 'qr-status';
+      statusEl.textContent = 'Cleared.';
     };
 
     copyBtn.onclick = async () => {
       if (!state.currentPassword || state.isStale) return;
-      try {
-        await navigator.clipboard.writeText(state.currentPassword);
-        statusEl.className = 'qr-status is-success';
-        statusEl.textContent = 'Password copied to clipboard.';
-      } catch {
-        statusEl.className = 'qr-status is-error';
-        statusEl.textContent = 'Unable to copy password to clipboard.';
-      }
+      const request = revision;
+      const copied = await copyToClipboard(state.currentPassword);
+      if (request !== revision || !container.isConnected) return;
+      statusEl.className = copied
+        ? 'qr-status is-success'
+        : 'qr-status is-error';
+      statusEl.textContent = copied
+        ? 'Password copied to clipboard.'
+        : 'Unable to copy password to clipboard.';
     };
 
     runGenerate();

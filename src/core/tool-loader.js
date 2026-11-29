@@ -256,7 +256,9 @@ export const toolLoaders = {
 
   // Generators Suite
   password: () =>
-    import('../tools/generators/password.js').then((m) => m.passwordTool),
+    import('../tools/generators/password.js').then(
+      (m) => m.passwordGeneratorTool,
+    ),
   token: () => import('../tools/generators/token.js').then((m) => m.tokenTool),
   nanoid: () =>
     import('../tools/generators/nanoid.js').then((m) => m.nanoIdTool),

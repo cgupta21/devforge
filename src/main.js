@@ -542,7 +542,7 @@ function openTool(t) {
   nav();
 
   const isFav = favorites.includes(t.id);
-  const usesQrWorkspace = t.id === 'qr-generator';
+  const usesDedicatedWorkspace = ['qr-generator', 'password'].includes(t.id);
 
   const actionButtons = t.actions
     .map(
@@ -552,7 +552,7 @@ function openTool(t) {
     .join('');
 
   let optionsHtml = '';
-  if (!usesQrWorkspace && t.options && t.options.length > 0) {
+  if (!usesDedicatedWorkspace && t.options && t.options.length > 0) {
     optionsHtml =
       `<div class="toolbar-options">` +
       t.options
@@ -641,7 +641,7 @@ function openTool(t) {
 </section>
 
 ${
-  usesQrWorkspace
+  usesDedicatedWorkspace
     ? ''
     : `<div class="toolbar">
   <div class="actions">${actionButtons}</div>
@@ -658,7 +658,7 @@ ${viewTabsHtml}
 <div id="interactive-container" class="interactive-view-container" style="display:none;"></div>
 
 ${
-  usesQrWorkspace
+  usesDedicatedWorkspace
     ? ''
     : `<div class="editors" id="editors-area">
   <section class="editor-panel" id="panel-input">
@@ -719,7 +719,7 @@ ${
     nav();
   };
 
-  if (usesQrWorkspace) {
+  if (usesDedicatedWorkspace) {
     mountVisualTool($('#interactive-container'), t);
     return;
   }
@@ -814,7 +814,6 @@ ${
   });
 
   const customVisualGenerators = [
-    'password',
     'token',
     'nanoid',
     'secure-random',

@@ -362,3 +362,218 @@ test('qr-generator and the homepage run the Forge Engine with reduced-motion sup
   }
   expect(errors).toEqual([]);
 });
+
+test('password generates, masks, copies and resets configured passwords', async (test) => {
+  const { page, context, errors } = await openWorkspace(
+    test,
+    session,
+    'password',
+  );
+  const workspace = page.locator('#interactive-container');
+  const button = (name) => workspace.getByRole('button', { name, exact: true });
+  const output = workspace.getByLabel('Generated password', { exact: true });
+  const length = workspace.getByRole('spinbutton', { name: 'Password length' });
+  const status = workspace.getByRole('status');
+
+  const expectLength = async (expected) => {
+    expect(await output.evaluate((input) => input.value.length)).toBe(expected);
+    await expect(status).toContainText(
+      'Generated ' + expected + '-character password',
+    );
+    await expect(button('Copy Password')).toBeEnabled();
+  };
+
+  await expect(status).toContainText('Generated 16-character password');
+  await expectLength(16);
+  const defaultClasses = await output.evaluate((input) =>
+    [/[A-Z]/, /[a-z]/, /[0-9]/, /[^A-Za-z0-9]/].every((set) =>
+      set.test(input.value),
+    ),
+  );
+  expect(defaultClasses).toBe(true);
+
+  await length.fill('8');
+  await expect(
+    workspace.getByRole('slider', { name: 'Password length slider' }),
+  ).toHaveValue('8');
+  await expect(button('Copy Password')).toBeDisabled();
+  await button('Generate Password').click();
+  await expectLength(8);
+  await button('Hide').click();
+  await expect(output).toHaveAttribute('type', 'password');
+  await button('Regenerate').click();
+  await expectLength(8);
+  await expect(output).toHaveAttribute('type', 'password');
+  await button('Show').click();
+  await expect(output).toHaveAttribute('type', 'text');
+
+  await length.fill('');
+  await button('Generate Password').click();
+  await expect(status).toContainText('integer between 8 and 128');
+  await expect(button('Copy Password')).toBeDisabled();
+  await length.fill('128');
+  await button('Generate Password').click();
+  await expectLength(128);
+
+  for (const name of [/Uppercase/, /Lowercase/, /Symbols/]) {
+    await workspace.getByRole('checkbox', { name }).uncheck();
+  }
+  await workspace.getByRole('checkbox', { name: /Exclude ambiguous/ }).check();
+  await button('Generate Password').click();
+  expect(
+    await output.evaluate((input) => /^[2-9]{128}$/.test(input.value)),
+  ).toBe(true);
+  await workspace.getByRole('checkbox', { name: /Numbers/ }).uncheck();
+  await button('Generate Password').click();
+  await expect(status).toHaveText(
+    'At least one character category must be enabled.',
+  );
+  await expect(button('Copy Password')).toBeDisabled();
+  await button('Reset Defaults').click();
+  await expectLength(16);
+  await expect(
+    workspace.getByRole('checkbox', { name: /Uppercase/ }),
+  ).toBeChecked();
+  await expect(
+    workspace.getByRole('checkbox', { name: /Exclude ambiguous/ }),
+  ).not.toBeChecked();
+
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await button('Copy Password').click();
+    await expect(status).toHaveText('Password copied to clipboard.');
+    expect(
+      await output.evaluate(async (input) => {
+        const copied = await navigator.clipboard.readText();
+        await navigator.clipboard.writeText('');
+        return copied === input.value;
+      }),
+    ).toBe(true);
+  }
+  await page.getByRole('link', { name: /Tool directory/ }).click();
+  await expect(workspace).toBeHidden();
+  await page.goto(session.origin + '/#password');
+  await expectLength(16);
+  expect(errors).toEqual([]);
+});
+
+test('password supports custom exclusions, count limits, and clearing', async (test) => {
+  const { page, context, errors } = await openWorkspace(
+    test,
+    session,
+    'password',
+  );
+  const workspace = page.locator('#interactive-container');
+  const button = (name) => workspace.getByRole('button', { name, exact: true });
+  await workspace.getByText('Advanced options', { exact: true }).click();
+  const count = workspace.getByRole('spinbutton', { name: /Password count/ });
+  const exclusions = workspace.getByLabel('Additional characters to exclude');
+  const output = workspace.getByLabel('Generated passwords', { exact: true });
+  const status = workspace.getByRole('status');
+
+  for (const name of [/Uppercase/, /Lowercase/, /Symbols/]) {
+    await workspace.getByRole('checkbox', { name }).uncheck();
+  }
+  await count.fill('100');
+  await exclusions.fill('012345678');
+  await button('Generate Password').click();
+  await expect(status).toHaveText(
+    'Generated 100 passwords with 16 characters each',
+  );
+  expect(
+    await output.evaluate((input) => {
+      const lines = input.value.split('\n');
+      return (
+        lines.length === 100 && lines.every((line) => /^9{16}$/.test(line))
+      );
+    }),
+  ).toBe(true);
+  await expect(workspace.getByText('Estimated strength: Weak')).toBeVisible();
+  await button('Hide').click();
+  expect(
+    await output.evaluate((input) =>
+      input.value.split('\n').every((line) => /^•{16}$/.test(line)),
+    ),
+  ).toBe(true);
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await button('Copy Passwords').click();
+    await expect(status).toHaveText('Password copied to clipboard.');
+    expect(
+      await page.evaluate(async () => {
+        const lines = (await navigator.clipboard.readText()).split(/\r?\n/);
+        await navigator.clipboard.writeText('');
+        return (
+          lines.length === 100 && lines.every((line) => /^9{16}$/.test(line))
+        );
+      }),
+    ).toBe(true);
+  }
+
+  await count.fill('1.5');
+  await button('Generate Password').click();
+  await expect(status).toContainText('Count must be between 1 and 100.');
+  await count.fill('2');
+  await exclusions.fill('0123456789');
+  await button('Generate Password').click();
+  await expect(status).toContainText(
+    'All character sets have been disabled or excluded.',
+  );
+  await button('Reset Defaults').click();
+  await expect(count).toHaveValue('1');
+  await expect(exclusions).toHaveValue('');
+  await expect(
+    workspace.getByLabel('Generated password', { exact: true }),
+  ).toHaveAttribute('type', 'password');
+  await button('Clear').click();
+  await expect(status).toHaveText('Cleared.');
+  await expect(
+    workspace.getByLabel('Generated password', { exact: true }),
+  ).toHaveValue('');
+  await expect(button('Copy Password')).toBeDisabled();
+  await expect(button('Show')).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
+test('password fits both themes with masked successful output', async (test) => {
+  const { page, errors } = await openWorkspace(test, session, 'password');
+  const workspace = page.locator('#interactive-container');
+  await workspace
+    .getByRole('spinbutton', { name: 'Password length' })
+    .fill('32');
+  const generate = workspace.getByRole('button', { name: 'Generate Password' });
+  await generate.click();
+  await workspace.getByRole('button', { name: 'Hide' }).click();
+  await expect(workspace.getByRole('status')).toHaveText(
+    'Generated 32-character password',
+  );
+  await expect(
+    workspace.getByLabel('Generated password', { exact: true }),
+  ).toHaveAttribute('type', 'password');
+  for (const theme of ['dark', 'light']) {
+    if (theme === 'light')
+      await page.getByRole('button', { name: 'Switch theme' }).click();
+    for (const width of layouts) {
+      await expectWorkspaceToFit(page, width);
+      const artifactDirectory = process.env.DEVFORGE_SCREENSHOTS;
+      if (
+        artifactDirectory &&
+        browserName === 'chromium' &&
+        [375, 1440].includes(width)
+      ) {
+        await mkdir(artifactDirectory, { recursive: true });
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.screenshot({
+          path: resolve(
+            artifactDirectory,
+            'password-' + theme + '-' + width + '.png',
+          ),
+          fullPage: true,
+        });
+      }
+    }
+  }
+  await generate.focus();
+  await expect(generate).toBeFocused();
+  expect(errors).toEqual([]);
+});
