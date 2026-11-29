@@ -3410,7 +3410,8 @@ footer {
     .token-workspace,
     .nanoid-workspace,
     .number-workspace,
-    .lorem-workspace
+    .lorem-workspace,
+    .uuid-workspace
   )
   :is(
     .visual-preview-col,
@@ -3429,7 +3430,8 @@ footer {
     .token-workspace,
     .nanoid-workspace,
     .number-workspace,
-    .lorem-workspace
+    .lorem-workspace,
+    .uuid-workspace
   )
   .qr-status.is-success {
   color: #17653a;
@@ -3442,7 +3444,8 @@ footer {
     .token-workspace,
     .nanoid-workspace,
     .number-workspace,
-    .lorem-workspace
+    .lorem-workspace,
+    .uuid-workspace
   )
   .qr-status.is-error {
   color: var(--red);
@@ -3572,11 +3575,13 @@ footer {
 }
 
 /* Phase 13.4 Generator List Workspaces */
-:is(.token-workspace, .nanoid-workspace, .number-workspace) [hidden] {
+:is(.token-workspace, .nanoid-workspace, .number-workspace, .uuid-workspace)
+  [hidden] {
   display: none;
 }
 
-:is(.token-workspace, .nanoid-workspace, .number-workspace) .gen-item-copy {
+:is(.token-workspace, .nanoid-workspace, .number-workspace, .uuid-workspace)
+  .gen-item-copy {
   min-height: 38px;
   padding: 8px 12px;
   border: 1px solid var(--line);

@@ -66,6 +66,82 @@ async function verifyLayouts(page, id) {
   }
 }
 
+test('uuid honors batch size and produces valid version 4 values', async (test) => {
+  const { page, context, errors } = await openWorkspace(test, session, 'uuid');
+  const workspace = page.locator('#interactive-container');
+  const count = workspace.getByRole('spinbutton', { name: /Quantity/ });
+  const rows = workspace.locator('.gen-item-code');
+  const status = workspace.getByRole('status');
+  const button = (name) => workspace.getByRole('button', { name, exact: true });
+  const readBatch = async (quantity) => {
+    await expect(rows).toHaveCount(quantity);
+    const ids = await rows.allTextContents();
+    expect(new Set(ids).size).toBe(quantity);
+    expect(
+      ids.every((id) =>
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+          id,
+        ),
+      ),
+    ).toBe(true);
+    return ids;
+  };
+  await expect(count).toHaveValue('5');
+  await button('Generate UUIDs').click();
+  const initial = await readBatch(5);
+  await button('Regenerate').click();
+  expect((await readBatch(5)).some((id) => initial.includes(id))).toBe(false);
+
+  await count.fill('1000');
+  await expect(button('Copy All')).toBeDisabled();
+  await button('Generate UUIDs').click();
+  await readBatch(1000);
+  for (const invalid of ['', '0', '1.5', '1001']) {
+    await count.fill(invalid);
+    await button('Generate UUIDs').click();
+    await expect(status).toContainText('count from 1 to 1000');
+    await expect(button('Copy All')).toBeDisabled();
+  }
+
+  await count.fill('1');
+  await button('Generate UUIDs').click();
+  await readBatch(1);
+  await count.fill('2');
+  await button('Generate UUIDs').click();
+  const ids = await readBatch(2);
+  const pending = page.waitForEvent('download');
+  await button('Download TXT').click();
+  const file = await pending;
+  expect(file.suggestedFilename()).toBe('devforge-uuid.txt');
+  expect(await readFile(await file.path(), 'utf8')).toBe(ids.join('\n'));
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await button('Copy All').click();
+    await expect(status).toHaveText('Copied all to clipboard.');
+    expect(
+      (await page.evaluate(() => navigator.clipboard.readText())).replaceAll(
+        '\r\n',
+        '\n',
+      ),
+    ).toBe(ids.join('\n'));
+    await button('Copy').first().click();
+    await expect(status).toHaveText('Copied item to clipboard.');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      ids[0],
+    );
+  }
+  await verifyLayouts(page, 'uuid');
+  await button('Clear').click();
+  await expect(rows).toHaveCount(0);
+  await button('Reset Defaults').click();
+  await expect(count).toHaveValue('5');
+  await page.getByRole('link', { name: /Tool directory/ }).click();
+  await expect(workspace).toBeHidden();
+  await page.goto(session.origin + '/#uuid');
+  await expect(count).toHaveValue('5');
+  expect(errors).toEqual([]);
+});
+
 test('lorem-ipsum honors each unit, format and quantity through the result actions', async (test) => {
   const { page, context, errors } = await openWorkspace(
     test,

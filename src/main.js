@@ -549,6 +549,7 @@ function openTool(t) {
     'nanoid',
     'secure-random',
     'lorem-ipsum',
+    'uuid',
   ].includes(t.id);
 
   const actionButtons = t.actions
@@ -821,7 +822,6 @@ ${
   });
 
   const customVisualGenerators = [
-    'uuid',
     'css-gradient',
     'box-shadow',
     'border-radius',

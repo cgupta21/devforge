@@ -74,7 +74,7 @@ This report is in progress. The existing route suite opened all 100 registered t
 - Token ac31b180c8a0e34982861649912b092fc83b61ba.
 - NanoID 28a58d7dfd1e66f9832b6c645e2143014d6cdc4b.
 - Feature branch feature/workspace-redesign. Both main and origin/main point to 5cd92a880a64f8e911dd3b2fffde78e2f084100c.
-- Local preview http://127.0.0.1:4175/. Resume with UUID Generator.
+- Local preview http://127.0.0.1:4175/. Next is the Generator regression gate, then CSS Gradient Generator.
 
 ## Per-tool results
 
@@ -86,7 +86,7 @@ This report is in progress. The existing route suite opened all 100 registered t
 | NanoID Generator               | nanoid                | Generators      | FUNCTIONALLY VERIFIED   | FUNCTIONALLY VERIFIED   | Chromium, Firefox, WebKit | Size, quantity, custom alphabet, Unicode and TXT export checked. Chromium verified both clipboard actions. Both themes fit seven widths.                                                                 |
 | Secure Random Number Generator | secure-random         | Generators      | FUNCTIONALLY VERIFIED   | FUNCTIONALLY VERIFIED   | Chromium, Firefox, WebKit | Exact large and negative bounds, unique results, validation, reset, clear and TXT bytes verified. Chromium clipboard readback passed. Both themes fit seven widths.                                      |
 | Lorem Ipsum Generator          | lorem-ipsum           | Generators      | FUNCTIONALLY VERIFIED   | FUNCTIONALLY VERIFIED   | Chromium                  | 1 targeted test passed (exit 0). Unit/format/count, HTML bytes, clipboard, clear/reset and navigation checked. Dark 1440 and light 375 screenshots.                                                      |
-| UUID Generator                 | uuid                  | Generators      | PENDING                 | PENDING                 | —                         | Pending source review and browser coverage                                                                                                                                                               |
+| UUID Generator                 | uuid                  | Generators      | FUNCTIONALLY VERIFIED   | FUNCTIONALLY VERIFIED   | Chromium                  | 1 targeted test passed (exit 0). Version and variant bits, 1–1000 values, copy, download, reset and navigation checked. Dark 1440 and light 375 screenshots.                                             |
 | CSS Gradient Generator         | css-gradient          | CSS             | PENDING                 | PENDING                 | —                         | Pending source review and browser coverage                                                                                                                                                               |
 | CSS Box Shadow Generator       | box-shadow            | CSS             | PENDING                 | PENDING                 | —                         | Pending source review and browser coverage                                                                                                                                                               |
 | Border Radius Generator        | border-radius         | CSS             | PENDING                 | PENDING                 | —                         | Pending source review and browser coverage                                                                                                                                                               |

@@ -4722,22 +4722,21 @@ export function mountVisualTool(
         statusEl.textContent = 'Ready';
       };
     } else if (tool.id === 'uuid') {
+      wrapper.classList.add('uuid-workspace');
       genBtn.textContent = 'Generate UUIDs';
       dlBtn.hidden = false;
-      const qtyF = makeField('uuid-qty', 'Quantity (1–100)', 'number', 5, {
+      const qtyF = makeField('uuid-qty', 'Quantity (1–1000)', 'number', 5, {
         min: 1,
-        max: 100,
+        max: 1000,
+        step: 1,
       });
       controlsCol.append(qtyF.wrap, btnRow);
+      qtyF.inp.oninput = markListStale;
 
-      runFn = async () => {
+      runFn = () => {
         updateMachineState(document, 'processing', 'generation');
         try {
-          const qty = Number(qtyF.inp.value);
-          if (!Number.isInteger(qty) || qty < 1 || qty > 100) {
-            throw new Error('Quantity must be between 1 and 100.');
-          }
-          const out = await uuidTool.run('', 'Generate', { count: qty });
+          const out = uuidTool.run(qtyF.inp.value || '0');
           const items = out.split('\n').filter(Boolean);
           renderOutput(items, out);
           statusEl.className = 'qr-status is-success';
