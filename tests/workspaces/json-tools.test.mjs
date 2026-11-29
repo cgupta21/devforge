@@ -122,3 +122,88 @@ test('json formats nested Unicode JSON with indentation and key sorting', async 
   await verifyWorkspaceLayouts(page, 'json', browserName);
   expect(errors).toEqual([]);
 });
+
+test('json validator reports root type, byte counts and precise syntax errors', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'json-validator',
+  );
+  const input = page.locator('#input');
+  const output = page.locator('#output');
+  const status = page.locator('#status');
+  const run = page.locator('button.run[data-action="Validate JSON"]');
+
+  const validText =
+    '{\n  "app": "安全",\n  "items": [1, true, null],\n  "nested": {"a": {"b": 2}}\n}';
+  const expectedReport = {
+    valid: true,
+    status: 'Valid JSON',
+    rootType: 'Object (3 keys)',
+    sizeBytes: new TextEncoder().encode(validText).length,
+    characterCount: validText.length,
+    lineCount: validText.split('\n').length,
+    precisionWarning: null,
+  };
+  await input.fill(validText);
+  await run.click();
+  await expect(output).toHaveValue(JSON.stringify(expectedReport, null, 2));
+  await expect(status).toContainText('Completed');
+
+  await run.click();
+  await expect(output).toHaveValue(JSON.stringify(expectedReport, null, 2));
+
+  await page.locator('#copy').click();
+  await expectClipboard(context, page, await output.inputValue());
+
+  const pending = page.waitForEvent('download');
+  await page.locator('#download').click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toBe('json-validator-export.json');
+  expect(await readFile(await download.path(), 'utf8')).toBe(
+    await output.inputValue(),
+  );
+
+  const largeInteger = '{"id":9007199254740993}';
+  await input.fill(largeInteger);
+  await run.click();
+  await expect(output).toHaveValue(/"precisionWarning"/);
+  const largeReport = JSON.parse(await output.inputValue());
+  expect(largeReport.valid).toBe(true);
+  expect(largeReport.precisionWarning).toContain('MAX_SAFE_INTEGER');
+  expect(largeReport.precisionWarning).toContain('9007199254740993');
+  expect(largeReport.precisionWarning).toContain('lose precision');
+
+  await input.fill('{\n  "a": 1,\n  "b": 2,\n}');
+  await run.click();
+  await expect(status).toContainText(
+    'Error: JSON Syntax Error at line 4, col 1:',
+  );
+  expect(await output.inputValue()).toBe('');
+
+  await input.fill('{"a":1}{"b":2}');
+  await run.click();
+  await expect(status).toContainText(
+    'Error: JSON Syntax Error at line 1, col 8:',
+  );
+  expect(await output.inputValue()).toBe('');
+
+  await input.fill('   ');
+  await run.click();
+  await expect(status).toContainText(
+    'Error: Input is empty. Enter JSON to validate.',
+  );
+
+  await input.fill('{"recovered":true}');
+  await run.click();
+  await expect(output).toHaveValue(/"valid": true/);
+
+  await page.locator('#clear').click();
+  expect(await input.inputValue()).toBe('');
+  expect(await output.inputValue()).toBe('');
+  await page.locator('#reset').click();
+  expect(await output.inputValue()).toBe('');
+
+  await verifyWorkspaceLayouts(page, 'json-validator', browserName);
+  expect(errors).toEqual([]);
+});
