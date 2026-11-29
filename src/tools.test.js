@@ -1941,11 +1941,11 @@ test('Networking repair: HTTP Request Builder Basic auth parity and UTF-8', () =
   const config = {
     url: 'https://api.devforge.local/v1/items',
     method: 'GET',
-    auth: { type: 'basic', username: 'caf�', password: 's�cret' },
+    auth: { type: 'basic', username: 'café', password: 'sécret' },
   };
   const input = JSON.stringify(config);
-  const unmasked = `Basic ${Buffer.from('caf�:s�cret', 'utf8').toString('base64')}`;
-  const masked = `Basic ${Buffer.from('caf�:��������', 'utf8').toString('base64')}`;
+  const unmasked = `Basic ${Buffer.from('café:sécret', 'utf8').toString('base64')}`;
+  const masked = `Basic ${Buffer.from('café:••••••••', 'utf8').toString('base64')}`;
 
   for (const target of [
     'cURL Command',
@@ -1967,5 +1967,17 @@ test('Networking repair: HTTP Request Builder Basic auth parity and UTF-8', () =
     target: 'All Snippets',
   });
   assert.ok(safe.includes(masked));
-  assert.ok(!safe.includes('s�cret'));
+  assert.ok(!safe.includes('sécret'));
+});
+
+test('Networking repair: cURL Converter UTF-8 Basic auth', () => {
+  const command = "curl -u 'café:sécret' 'https://api.devforge.local/v1/basic'";
+  const output = run('curl-converter', command, 'Convert cURL', {
+    targetLanguage: 'Structured JSON',
+  });
+  const parsed = JSON.parse(output);
+  assert.equal(
+    parsed.headers.Authorization,
+    `Basic ${Buffer.from('café:sécret', 'utf8').toString('base64')}`,
+  );
 });

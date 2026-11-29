@@ -275,3 +275,123 @@ test('HTTP Request Builder exports exact snippets and masks credentials', async 
   await expectLocalOnly(page, requests);
   expect(errors).toEqual([]);
 });
+
+test('cURL Converter parses quoted commands without executing them', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'curl-converter',
+  );
+  const requests = watchRequests(page);
+
+  const url = 'https://api.devforge.local/v1/auth/login';
+  const headers = {
+    'Content-Type': 'application/json',
+    'X-Label': "it's ready",
+  };
+  const body = '{"user":"café","pass":"sécret"}';
+  const command = [
+    `curl -X POST '${url}' \\`,
+    "  -H 'Content-Type: application/json' \\",
+    "  -H 'X-Label: it'\\''s ready' \\",
+    `  -d '${body}'`,
+  ].join('\n');
+  const expectedParsed = {
+    method: 'POST',
+    url,
+    headers,
+    body,
+    unsupportedFlags: [],
+  };
+  const expectedJson = JSON.stringify(expectedParsed, null, 2);
+  const expectedFetch = `const response = await fetch(${JSON.stringify(url)}, ${JSON.stringify({ method: 'POST', headers, body }, null, 2)});\nconst data = await response.text();\nconsole.log(data);`;
+  const expectedPython = `import requests\n\nurl = ${JSON.stringify(url)}\nheaders = ${JSON.stringify(headers, null, 4)}\njson_data = ${JSON.stringify(JSON.parse(body), null, 4)}\nresponse = requests.post(url, headers=headers, json=json_data)\nprint(response.status_code)\nprint(response.text)`;
+
+  expect(
+    await runTool(page, 'Convert cURL', command, {
+      targetLanguage: 'Structured JSON',
+    }),
+  ).toBe(expectedJson);
+  expect(
+    await runTool(page, 'Convert cURL', command, {
+      targetLanguage: 'JavaScript Fetch',
+    }),
+  ).toBe(expectedFetch);
+  expect(
+    await runTool(page, 'Convert cURL', command, {
+      targetLanguage: 'Python Requests',
+    }),
+  ).toBe(expectedPython);
+
+  const inferred = await runTool(
+    page,
+    'Convert cURL',
+    "curl -d 'x=1' 'https://api.devforge.local/v1/inferred'",
+    { targetLanguage: 'Structured JSON' },
+  );
+  expect(JSON.parse(inferred)).toEqual({
+    method: 'POST',
+    url: 'https://api.devforge.local/v1/inferred',
+    headers: {},
+    body: 'x=1',
+    unsupportedFlags: [],
+  });
+
+  const unsupported = await runTool(
+    page,
+    'Convert cURL',
+    "curl -k 'https://api.devforge.local/v1/insecure'",
+    { targetLanguage: 'Structured JSON' },
+  );
+  expect(JSON.parse(unsupported).unsupportedFlags).toEqual(['-k']);
+
+  const basic = await runTool(
+    page,
+    'Convert cURL',
+    "curl -u 'café:sécret' 'https://api.devforge.local/v1/basic'",
+    { targetLanguage: 'Structured JSON' },
+  );
+  expect(JSON.parse(basic).headers.Authorization).toBe(
+    `Basic ${Buffer.from('café:sécret', 'utf8').toString('base64')}`,
+  );
+
+  await expectFailure(page, 'Convert cURL', '');
+  await expectFailure(page, 'Convert cURL', 'wget https://devforge.local');
+  await expectFailure(page, 'Convert cURL', 'curl -X GET');
+
+  const finalCommand = [
+    "curl -X POST 'https://api.devforge.local/v1/auth/login' \\",
+    "  -H 'Content-Type: application/json' \\",
+    '  -d \'{"user":"admin","pass":"secret"}\'',
+  ].join('\n');
+  const finalExpected = JSON.stringify(
+    {
+      method: 'POST',
+      url: 'https://api.devforge.local/v1/auth/login',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{"user":"admin","pass":"secret"}',
+      unsupportedFlags: [],
+    },
+    null,
+    2,
+  );
+  expect(
+    await runTool(page, 'Convert cURL', finalCommand, {
+      targetLanguage: 'Structured JSON',
+    }),
+  ).toBe(finalExpected);
+
+  await expectClipboard(context, page, finalExpected);
+  await expectDownload(page, 'curl-converter-export.txt', finalExpected);
+  await verifyCommonWorkspace(page, 'curl-converter', {
+    action: 'Convert cURL',
+    input: finalCommand,
+    options: { targetLanguage: 'Structured JSON' },
+    defaults: { targetLanguage: 'JavaScript Fetch' },
+    alternateOptions: { targetLanguage: 'Python Requests' },
+    expected: finalExpected,
+    filename: 'curl-converter-export.txt',
+  });
+  await expectLocalOnly(page, requests);
+  expect(errors).toEqual([]);
+});
