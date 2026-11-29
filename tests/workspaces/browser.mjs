@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect, firefox, webkit } from '@playwright/test';
@@ -120,5 +120,31 @@ export async function expectWorkspaceToFit(page, width) {
     expect(control.left, control.label).toBeGreaterThanOrEqual(-1);
     expect(control.right, control.label).toBeLessThanOrEqual(width + 1);
     expect(control.width, control.label).toBeGreaterThan(0);
+  }
+}
+
+export async function verifyWorkspaceLayouts(page, id, browserName) {
+  const widths = process.env.DEVFORGE_EXPANDED
+    ? [320, 375, 390, 768, 1024, 1440, 1686]
+    : [375, 1440];
+  const directory = process.env.DEVFORGE_SCREENSHOTS;
+  for (const theme of ['dark', 'light']) {
+    if (theme === 'light')
+      await page.getByRole('button', { name: 'Switch theme' }).click();
+    for (const width of widths) {
+      await expectWorkspaceToFit(page, width);
+      if (
+        directory &&
+        browserName === 'chromium' &&
+        width === (theme === 'dark' ? 1440 : 375)
+      ) {
+        await mkdir(directory, { recursive: true });
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.screenshot({
+          path: resolve(directory, [id, theme, width].join('-') + '.png'),
+          fullPage: true,
+        });
+      }
+    }
   }
 }

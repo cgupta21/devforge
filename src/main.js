@@ -553,6 +553,7 @@ function openTool(t) {
     'css-gradient',
     'box-shadow',
     'border-radius',
+    'color-converter',
   ].includes(t.id);
 
   const actionButtons = t.actions

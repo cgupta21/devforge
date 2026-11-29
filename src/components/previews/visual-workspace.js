@@ -12,6 +12,7 @@ import {
 import {
   parseColor,
   formatColorOutputs,
+  colorConverterTool,
 } from '../../tools/color/color-converter.js';
 import {
   buildGradientCss,
@@ -149,47 +150,102 @@ export function mountVisualTool(
 
   // 1. Color Converter
   if (tool.id === 'color-converter') {
-    let currentColor = '#D12F2F';
+    wrapper.classList.add('color-converter-workspace');
+    const initial = '#D12F2F';
+    const all = 'All Formats (JSON)';
+    controlsCol.innerHTML = `
+      <div class="qr-field">
+        <label for="color-value">Color value</label>
+        <input id="color-value" type="text" spellcheck="false" placeholder="#174A35 or rgba(23, 74, 53, 0.5)">
+      </div>
+      <label class="color-converter-picker">Pick a color <input type="color" value="#d12f2f"></label>`;
+    previewCol.innerHTML = `
+      <div class="color-swatch-large" aria-label="Color preview"></div>
+      <pre class="qr-svg-source"><code></code></pre>
+      <div class="qr-status" role="status"></div>
+      <div class="qr-actions">
+        <button type="button" class="primary color-copy">Copy Result</button>
+        <button type="button" class="btn-secondary color-download">Download Result</button>
+        <button type="button" class="btn-secondary color-reset">Reset Defaults</button>
+      </div>`;
+    const input = controlsCol.querySelector('#color-value');
+    const picker = controlsCol.querySelector('input[type="color"]');
+    const swatch = previewCol.querySelector('.color-swatch-large');
+    const output = previewCol.querySelector('code');
+    const status = previewCol.querySelector('[role="status"]');
+    const copy = previewCol.querySelector('.color-copy');
+    const download = previewCol.querySelector('.color-download');
+    const formatControl = createSelectControl({
+      id: 'color-format',
+      label: 'Output Format',
+      options: [all, 'HEX', 'RGBA', 'HSLA'].map((value) => ({
+        value,
+        label: value,
+      })),
+      value: all,
+      onChange: update,
+    });
+    controlsCol.append(formatControl);
+    const format = formatControl.querySelector('select');
+    let revision = 0;
 
-    const swatch = document.createElement('div');
-    swatch.className = 'color-swatch-large';
-    swatch.style.cssText = `width:100%;height:180px;border-radius:8px;background:${currentColor};border:1px solid var(--line);`;
-    previewCol.appendChild(swatch);
-
-    const updateColor = (hex) => {
-      currentColor = hex;
-      swatch.style.background = hex;
+    function update() {
+      revision++;
       try {
-        const parsed = parseColor(hex);
-        const formatted = formatColorOutputs(parsed);
-        syncOutput(
-          JSON.stringify(
-            {
-              hex: formatted.hex,
-              rgb: formatted.rgb,
-              hsl: formatted.hsl,
-              hsv: formatted.hsv,
-              cmyk: formatted.cmyk,
-            },
-            null,
-            2,
-          ),
-          { hex: formatted.hex },
-        );
-      } catch {
-        // ignore invalid colors
+        const parsed = parseColor(input.value);
+        const { hex, rgba } = formatColorOutputs(parsed);
+        const result = colorConverterTool.run(input.value, 'Convert', {
+          format: format.value,
+        });
+        swatch.style.backgroundColor = rgba;
+        picker.value = hex;
+        output.textContent = result;
+        copy.disabled = download.disabled = false;
+        status.className = 'qr-status';
+        status.textContent = 'Result ready.';
+      } catch (error) {
+        output.textContent = '';
+        swatch.style.backgroundColor = 'transparent';
+        copy.disabled = download.disabled = true;
+        status.className = 'qr-status is-error';
+        status.textContent = error.message;
       }
+    }
+    input.oninput = update;
+    picker.oninput = () => {
+      input.value = picker.value;
+      update();
     };
-
-    controlsCol.appendChild(
-      createColorControl({
-        id: 'color-picker',
-        label: 'Select Color',
-        value: currentColor,
-        onChange: updateColor,
-      }),
-    );
-    updateColor(currentColor);
+    copy.onclick = async () => {
+      const request = revision;
+      const copied = await copyToClipboard(output.textContent);
+      if (request !== revision || !container.isConnected) return;
+      status.className = copied ? 'qr-status is-success' : 'qr-status is-error';
+      status.textContent = copied
+        ? 'Copied result to clipboard.'
+        : 'Unable to copy result.';
+    };
+    download.onclick = () => {
+      if (format.value === all)
+        downloadFile(
+          'devforge-color.json',
+          output.textContent,
+          'application/json',
+        );
+      else
+        downloadFile(
+          'devforge-color.txt',
+          output.textContent,
+          'text/plain;charset=utf-8',
+        );
+    };
+    const reset = () => {
+      input.value = initial;
+      format.value = all;
+      update();
+    };
+    previewCol.querySelector('.color-reset').onclick = reset;
+    reset();
   }
 
   // 2. CSS Gradient Generator

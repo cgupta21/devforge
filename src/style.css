@@ -3103,6 +3103,23 @@ footer {
   overflow-wrap: anywhere;
 }
 
+.color-converter-workspace .color-swatch-large {
+  width: 100%;
+  min-height: 180px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+}
+
+.color-converter-picker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.color-converter-picker input {
+  min-height: 36px;
+}
+
 .animation-workspace .animated-element {
   display: grid;
   place-items: center;
@@ -3549,7 +3566,8 @@ footer {
     .radius-workspace,
     .transform-workspace,
     .filter-workspace,
-    .unit-workspace
+    .unit-workspace,
+    .color-converter-workspace
   )
   :is(
     .visual-preview-col,
