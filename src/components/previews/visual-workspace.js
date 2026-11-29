@@ -46,7 +46,7 @@ import {
   cssFilterTool,
   DEFAULT_FILTER_CONFIG,
 } from '../../tools/css/css-filter.js';
-import { generatePalette } from '../../tools/color/color-palette.js';
+import { mountColorPalette } from './color-workspace.js';
 import { calculateContrast } from '../../tools/accessibility/contrast-checker.js';
 import {
   convertToPx,
@@ -246,6 +246,9 @@ export function mountVisualTool(
     };
     previewCol.querySelector('.color-reset').onclick = reset;
     reset();
+  } else if (tool.id === 'color-palette') {
+    wrapper.classList.add('color-analysis-workspace');
+    mountColorPalette(controlsCol, previewCol, tool);
   }
 
   // 2. CSS Gradient Generator

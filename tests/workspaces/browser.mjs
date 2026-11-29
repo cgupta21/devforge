@@ -17,7 +17,16 @@ const mimeTypes = {
   '.webmanifest': 'application/manifest+json',
 };
 
-export async function startWorkspaceBrowser(test, browserName) {
+export async function startWorkspaceBrowser(
+  test,
+  browserName,
+  { origin: suppliedOrigin } = {},
+) {
+  if (suppliedOrigin) {
+    const browser = await browsers[browserName].launch();
+    test.after(() => browser.close());
+    return { browser, origin: suppliedOrigin };
+  }
   const rules = await readFile(resolve(dist, '_headers'), 'utf8');
   const headers = Object.fromEntries(
     rules

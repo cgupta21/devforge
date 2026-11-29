@@ -3120,6 +3120,48 @@ footer {
   min-height: 36px;
 }
 
+.color-workspace-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 52px;
+  gap: 8px;
+}
+
+.color-workspace-input input[type='color'] {
+  padding: 4px;
+}
+
+.color-configuration label {
+  display: block;
+  margin: 8px 0;
+}
+
+.color-configuration textarea,
+.color-configuration input[type='file'] {
+  display: block;
+  margin-top: 4px;
+}
+
+.palette-swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(88px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.palette-swatches li {
+  text-align: center;
+}
+
+.palette-swatch {
+  display: block;
+  min-height: 52px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  margin-bottom: 4px;
+}
+
 .animation-workspace .animated-element {
   display: grid;
   place-items: center;
@@ -3567,7 +3609,8 @@ footer {
     .transform-workspace,
     .filter-workspace,
     .unit-workspace,
-    .color-converter-workspace
+    .color-converter-workspace,
+    .color-analysis-workspace
   )
   :is(
     .visual-preview-col,

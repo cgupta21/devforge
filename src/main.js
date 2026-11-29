@@ -554,6 +554,7 @@ function openTool(t) {
     'box-shadow',
     'border-radius',
     'color-converter',
+    'color-palette',
   ].includes(t.id);
 
   const actionButtons = t.actions
