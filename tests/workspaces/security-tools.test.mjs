@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Security Workspace Browser Tests
  *
  * Each test drives the built application in a real browser and compares the
@@ -98,12 +98,10 @@ test('hash generates the FIPS 180-4 SHA-256 vector for abc', async (t) => {
   await expect(status).toHaveText('Copied to clipboard.');
   await expectClipboard(context, page, await output.inputValue());
 
-  await input.fill('DevForge â€” å®‰å…¨ ðŸš€');
+  await input.fill('DevForge — 安全 🚀');
   await page.locator('#hash-run').click();
   await expect(output).toHaveValue(
-    createHash('sha256')
-      .update('DevForge â€” å®‰å…¨ ðŸš€', 'utf8')
-      .digest('hex'),
+    createHash('sha256').update('DevForge — 安全 🚀', 'utf8').digest('hex'),
   );
 
   await page.locator('#hash-clear').click();
@@ -404,7 +402,7 @@ test('jwt-decoder displays independent claims and never claims verification', as
 
   await token.fill(signed);
   await page.locator('#jd-run').click();
-  await expect(badge).toHaveText('DECODED â€” NOT VERIFIED');
+  await expect(badge).toHaveText('DECODED — NOT VERIFIED');
   await expect(status).toContainText('NOT been verified');
   const result = JSON.parse(await output.inputValue());
   expect(result.header).toEqual(header);
@@ -584,7 +582,7 @@ test('aes-encrypt produces independently decryptable authenticated envelopes', a
   const output = page.locator('#ae-output');
   const badge = page.locator('#ae-badge');
   const secret = 'AES-browser-password-2026!';
-  const message = 'DevForge AES browser vector â€” å®‰å…¨ ðŸ”';
+  const message = 'DevForge AES browser vector — 安全 🔐';
 
   await plaintext.fill(message);
   await password.fill(secret);
@@ -640,7 +638,7 @@ test('aes-decrypt authenticates independent envelopes and rejects tampering', as
   const badge = page.locator('#ad-badge');
   const status = page.locator('#ad-status');
   const secret = 'independent-decrypt-password';
-  const message = 'Independently encrypted plaintext â€” éªŒè¯';
+  const message = 'Independently encrypted plaintext — 验证';
   const envelope = buildAesEnvelope(message, secret, 10000);
 
   await envelopeInput.fill(JSON.stringify(envelope, null, 2));
@@ -838,5 +836,107 @@ test('rsa-keygen produces valid, matching RSA-PSS keypairs at 2048 and 3072 bits
   await expect(badge).toBeHidden();
 
   await verifyWorkspaceLayouts(page, 'rsa-keygen', browserName);
+  expect(errors).toEqual([]);
+});
+
+test('rsa-signature interoperates with Node RSA-PSS and rejects tampering', async (t) => {
+  const { page, errors } = await openWorkspace(t, session, 'rsa-signature');
+  const operation = page.locator('#rs-operation');
+  const message = page.locator('#rs-message');
+  const hash = page.locator('#rs-hash');
+  const outputFormat = page.locator('#rs-output-format');
+  const privateKeyInput = page.locator('#rs-private-key');
+  const publicKeyInput = page.locator('#rs-public-key');
+  const signatureInput = page.locator('#rs-signature');
+  const inputFormat = page.locator('#rs-input-format');
+  const output = page.locator('#rs-output');
+  const badge = page.locator('#rs-badge');
+  const status = page.locator('#rs-status');
+  const text = 'RSA-PSS browser vector — 签名 ✓';
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  });
+  const nodeSignature256 = sign('sha256', Buffer.from(text), {
+    key: privateKey,
+    padding: constants.RSA_PKCS1_PSS_PADDING,
+    saltLength: 32,
+  }).toString('hex');
+
+  await message.fill(text);
+  await privateKeyInput.fill(privateKey);
+  await page.locator('#rs-run').click();
+  await expect(output).not.toHaveValue('');
+  await expect(badge).toHaveText('RSA-PSS SHA-256');
+  const browserSignature = await output.inputValue();
+  expect(browserSignature).toMatch(/^[0-9a-f]{512}$/);
+  expect(
+    verify(
+      'sha256',
+      Buffer.from(text),
+      {
+        key: publicKey,
+        padding: constants.RSA_PKCS1_PSS_PADDING,
+        saltLength: 32,
+      },
+      Buffer.from(browserSignature, 'hex'),
+    ),
+  ).toBe(true);
+
+  await hash.selectOption('SHA-512');
+  await outputFormat.selectOption('base64');
+  await page.locator('#rs-run').click();
+  await expect(output).not.toHaveValue('');
+  await expect(output).not.toHaveValue(browserSignature);
+  await expect(badge).toHaveText('RSA-PSS SHA-512');
+  await expect(status).toContainText('base64');
+  expect(
+    verify(
+      'sha512',
+      Buffer.from(text),
+      {
+        key: publicKey,
+        padding: constants.RSA_PKCS1_PSS_PADDING,
+        saltLength: 64,
+      },
+      Buffer.from(await output.inputValue(), 'base64'),
+    ),
+  ).toBe(true);
+
+  await operation.selectOption('Verify Signature');
+  await hash.selectOption('SHA-256');
+  await publicKeyInput.fill(publicKey);
+  await signatureInput.fill(nodeSignature256);
+  await inputFormat.selectOption('hex');
+  await page.locator('#rs-run').click();
+  await expect(output).not.toHaveValue('');
+  await expect(badge).toHaveText('AUTHENTIC');
+  let result = JSON.parse(await output.inputValue());
+  expect(result.valid).toBe(true);
+  expect(result.algorithm).toBe('RSA-PSS-SHA-256');
+  expect(result.messageLength).toBe(text.length);
+
+  const tampered = Buffer.from(nodeSignature256, 'hex');
+  tampered[0] ^= 1;
+  await signatureInput.fill(tampered.toString('hex'));
+  await page.locator('#rs-run').click();
+  await expect(output).not.toHaveValue('');
+  await expect(badge).toHaveText('INVALID');
+  result = JSON.parse(await output.inputValue());
+  expect(result.valid).toBe(false);
+
+  await signatureInput.fill('');
+  await page.locator('#rs-run').click();
+  await expect(status).toContainText(
+    'Error: Signature string is required for verification.',
+  );
+  expect(await output.inputValue()).toBe('');
+
+  await page.locator('#rs-reset').click();
+  expect(await operation.inputValue()).toBe('Sign Message');
+  await expect(badge).toBeHidden();
+
+  await verifyWorkspaceLayouts(page, 'rsa-signature', browserName);
   expect(errors).toEqual([]);
 });
