@@ -355,6 +355,42 @@ const conversionOptions = (id) => CONVERSION_OPTIONS[id] || [];
 const conversionAction = (id, action) =>
   CONVERSION_ACTION_MAP[id]?.[action] || action;
 
+// The standalone CSV and YAML engines also define options that their public
+// metadata omitted. Mirror those contracts here so visible controls can reach
+// the real execution path without changing the engines.
+const CSV_YAML_TOOL_IDS = new Set(['csv-viewer', 'yaml-formatter']);
+const CSV_YAML_VISIBLE_ACTIONS = {
+  'csv-viewer': ['View Table'],
+  'yaml-formatter': ['Format YAML', 'Validate YAML'],
+};
+const CSV_YAML_ACTION_MAP = {
+  'yaml-formatter': { 'Format YAML': 'Format', 'Validate YAML': 'Validate' },
+};
+const CSV_YAML_OPTIONS = {
+  'csv-viewer': [
+    {
+      id: 'delimiter',
+      label: 'Delimiter',
+      type: 'select',
+      choices: ['Auto', ',', ';', 'Tab', '|'],
+      default: 'Auto',
+    },
+  ],
+  'yaml-formatter': [
+    {
+      id: 'indent',
+      label: 'Indent',
+      type: 'select',
+      choices: ['2', '4'],
+      default: '2',
+    },
+  ],
+};
+const isCsvYamlTool = (id) => CSV_YAML_TOOL_IDS.has(id);
+const csvYamlOptions = (id) => CSV_YAML_OPTIONS[id] || [];
+const csvYamlAction = (id, action) =>
+  CSV_YAML_ACTION_MAP[id]?.[action] || action;
+
 function structuredValueText(value) {
   if (value === null || value === undefined) return '(none)';
   if (typeof value === 'object') return JSON.stringify(value, null, 2);
@@ -1025,7 +1061,9 @@ function openTool(t) {
       ? ['Format JSON', 'Minify JSON', 'Validate JSON']
       : isEncodingTool(t.id)
         ? ENCODING_VISIBLE_ACTIONS[t.id] || t.actions
-        : t.actions;
+        : isCsvYamlTool(t.id)
+          ? CSV_YAML_VISIBLE_ACTIONS[t.id] || t.actions
+          : t.actions;
   const actionButtons = visibleActions
     .map(
       (a) =>
@@ -1071,7 +1109,9 @@ function openTool(t) {
       ? encodingOptions(t.id)
       : isConversionTool(t.id)
         ? conversionOptions(t.id)
-        : t.options || [];
+        : isCsvYamlTool(t.id)
+          ? csvYamlOptions(t.id)
+          : t.options || [];
     if (optionDefs.length > 0) {
       optionsHtml =
         `<div class="toolbar-options">` +
@@ -1184,7 +1224,7 @@ ${
     <label class="ghost file" title="Upload local file"><span class="btn-icon">${icons.upload}</span> Import<input id="file" type="file" hidden></label>
     <button id="clear" class="ghost" title="Clear inputs and outputs"><span class="btn-icon">${icons.clear}</span> Clear</button>
     ${isEncodingTool(t.id) ? '<button id="swap" class="ghost" title="Swap input and output values">⇄ Swap</button>' : t.id === 'number-base' ? '<button id="swap" class="ghost" title="Swap source and destination bases">⇄ Swap Bases</button>' : ''}
-    ${isJsonTool(t.id) || isEncodingTool(t.id) || isNetworkingTool(t.id) || isConversionTool(t.id) ? '<button id="reset" class="ghost" title="Restore default options and clear results">Reset</button>' : ''}
+    ${isJsonTool(t.id) || isEncodingTool(t.id) || isNetworkingTool(t.id) || isConversionTool(t.id) || isCsvYamlTool(t.id) ? '<button id="reset" class="ghost" title="Restore default options and clear results">Reset</button>' : ''}
   </div>
 </div>`
 }
@@ -1281,7 +1321,8 @@ ${
     isJsonTool(t.id) ||
     isEncodingTool(t.id) ||
     isNetworkingTool(t.id) ||
-    isConversionTool(t.id);
+    isConversionTool(t.id) ||
+    isCsvYamlTool(t.id);
 
   function clearWorkspaceResult(
     message = 'Ready.',
@@ -1488,13 +1529,16 @@ ${
       } else if (
         isEncodingTool(t.id) ||
         isNetworkingTool(t.id) ||
-        isConversionTool(t.id)
+        isConversionTool(t.id) ||
+        isCsvYamlTool(t.id)
       ) {
         const defaults = isEncodingTool(t.id)
           ? encodingOptions(t.id)
           : isConversionTool(t.id)
             ? conversionOptions(t.id)
-            : t.options || [];
+            : isCsvYamlTool(t.id)
+              ? csvYamlOptions(t.id)
+              : t.options || [];
         for (const opt of defaults) {
           const el = $(`#opt-${opt.id}`);
           if (!el) continue;
@@ -1589,12 +1633,19 @@ ${
     ) {
       ext = 'json';
       mime = 'application/json';
-    } else if (t.id === 'json-to-csv' || t.id === 'csv-viewer') {
+    } else if (t.id === 'json-to-csv') {
       ext = 'csv';
       mime = 'text/csv';
-    } else if (t.id === 'json-to-yaml' || t.id === 'yaml-formatter') {
+    } else if (t.id === 'csv-viewer') {
+      ext = 'json';
+      mime = 'application/json';
+    } else if (t.id === 'json-to-yaml') {
       ext = 'yaml';
       mime = 'text/yaml';
+    } else if (t.id === 'yaml-formatter') {
+      const isValidationMessage = output.value === 'Valid YAML document.';
+      ext = isValidationMessage ? 'txt' : 'yaml';
+      mime = isValidationMessage ? 'text/plain' : 'text/yaml';
     } else if (t.id === 'json-to-xml') {
       ext = 'xml';
       mime = 'application/xml';
@@ -1644,7 +1695,9 @@ ${
           ? encodingAction(t.id, action)
           : isConversionTool(t.id)
             ? conversionAction(t.id, action)
-            : action;
+            : isCsvYamlTool(t.id)
+              ? csvYamlAction(t.id, action)
+              : action;
       const opInfo = getOpInfo(t.id, engineAction);
       status('Processing locally…', 'processing', opInfo.type, opInfo);
 
@@ -1664,7 +1717,9 @@ ${
         ? encodingOptions(t.id)
         : isConversionTool(t.id)
           ? conversionOptions(t.id)
-          : t.options || [];
+          : isCsvYamlTool(t.id)
+            ? csvYamlOptions(t.id)
+            : t.options || [];
       for (const opt of optionDefs) {
         const el = $(`#opt-${opt.id}`);
         if (el) {
@@ -1672,7 +1727,7 @@ ${
         }
       }
       const indentEl = $('#opt-indent');
-      if (indentEl && !isConversionTool(t.id)) {
+      if (indentEl && !isConversionTool(t.id) && t.id !== 'yaml-formatter') {
         opts.indent =
           t.id === 'json'
             ? indentEl.value
@@ -1733,12 +1788,11 @@ ${
             } catch {}
           } else if (t.id === 'csv-viewer') {
             try {
-              const parsed = JSON.parse(result);
-              renderDataTable(
-                interactiveContainer,
-                parsed.headers,
-                parsed.rows,
-              );
+              const rawCsv =
+                input.value.charCodeAt(0) === 0xfeff
+                  ? input.value.slice(1)
+                  : input.value;
+              renderDataTable(interactiveContainer, rawCsv, opts.delimiter);
               interactiveContainer.style.display = 'block';
               editorsArea.style.display = 'none';
             } catch {}

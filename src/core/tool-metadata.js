@@ -1091,7 +1091,15 @@ export const allToolsMetadata = [
     desc: 'Interactive tabular CSV table viewer with sorting and search.',
     actions: ['View Table'],
     example: 'Product,Price,Quantity\nAnvil,120,5\nHammer,45,10',
-    options: [],
+    options: [
+      {
+        id: 'delimiter',
+        label: 'Delimiter',
+        type: 'select',
+        choices: ['Auto', ',', ';', 'Tab', '|'],
+        default: 'Auto',
+      },
+    ],
   },
   {
     id: 'yaml-formatter',
@@ -1099,9 +1107,18 @@ export const allToolsMetadata = [
     category: 'YAML',
     symbol: '📄',
     desc: 'Format YAML documents with comment preservation and syntax validation.',
-    actions: ['Format YAML'],
-    example: 'app: devforge\nport: 3000',
-    options: [],
+    actions: ['Format YAML', 'Validate YAML'],
+    example:
+      '# DevForge Configuration\nserver:\n  host: 127.0.0.1\n  port: 5173\n  # Enabled features\n  features:\n    - json_tools\n    - data_conversion\n    - tree_viewer\n',
+    options: [
+      {
+        id: 'indent',
+        label: 'Indent',
+        type: 'select',
+        choices: ['2', '4'],
+        default: '2',
+      },
+    ],
   },
 
   // Encoding Suite (11 tools)
