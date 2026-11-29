@@ -28,7 +28,9 @@ async function setOptions(page, options = {}) {
   for (const [id, value] of Object.entries(options)) {
     const control = page.locator(`#opt-${id}`);
     expect(await control.count(), `option #opt-${id}`).toBe(1);
-    await control.fill(String(value));
+    if ((await control.evaluate((el) => el.tagName)) === 'SELECT')
+      await control.selectOption(String(value));
+    else await control.fill(String(value));
   }
 }
 
@@ -265,4 +267,231 @@ test('MIME Type Inspector detects signatures, validates bytes and imports local 
   expect(errors).toEqual([]);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await verifyWorkspaceLayouts(page, 'mime-inspector', browserName);
+});
+
+test('Cron Expression Builder validates fields and computes UTC executions', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'cron-builder',
+    { timezoneId: 'Asia/Kolkata' },
+  );
+  const requests = watchRequests(page);
+
+  await expect(page.locator('#opt-preset')).toHaveValue('(Custom Input)');
+  await expect(page.locator('#opt-referenceTime')).toHaveValue('');
+  await expect(
+    page.locator('button.run[data-action="Explain Cron"]'),
+  ).toHaveCount(1);
+  await expect(page.locator('#reset')).toHaveCount(1);
+  expect(await page.locator('#opt-preset option').allTextContents()).toEqual([
+    '(Custom Input)',
+    'Every minute',
+    'Every 5 minutes',
+    'Every hour',
+    'Every day at midnight',
+    'Every weekday at 9:00 AM',
+    'Every Sunday at midnight',
+    'First day of every month at midnight',
+  ]);
+
+  await page.locator('#opt-preset').selectOption('Every hour');
+  await expect(page.locator('#status')).toContainText(
+    'Options changed. Run the tool again.',
+  );
+  await expect(page.locator('#output')).toHaveValue('');
+  await page.locator('#reset').click();
+  await expect(page.locator('#opt-preset')).toHaveValue('(Custom Input)');
+  await expect(page.locator('#opt-referenceTime')).toHaveValue('');
+  await expect(page.locator('#status')).toContainText('Defaults restored.');
+
+  const dialect =
+    'Standard 5-field POSIX Cron (minute, hour, day-of-month, month, day-of-week)';
+  const fieldLegend = {
+    field1: 'minute (0 - 59)',
+    field2: 'hour (0 - 23)',
+    field3: 'day of month (1 - 31)',
+    field4: 'month (1 - 12)',
+    field5: 'day of week (0 - 6, 0 = Sunday, 7 = Sunday)',
+  };
+  const weekdayOutput = await runTool(page, 'Explain Cron', {
+    input: '0 9 * * 1-5',
+    options: { referenceTime: '2026-11-29T18:00:00Z' },
+  });
+  const expectedWeekday = JSON.stringify(
+    {
+      expression: '0 9 * * 1-5',
+      dialect,
+      humanReadable: 'Runs at 09:00 every weekday (Mon-Fri)',
+      referenceTime: '2026-11-29T18:00:00.000Z',
+      nextUpcomingExecutions: [
+        '2026-11-30 09:00:00 UTC',
+        '2026-12-01 09:00:00 UTC',
+        '2026-12-02 09:00:00 UTC',
+        '2026-12-03 09:00:00 UTC',
+        '2026-12-04 09:00:00 UTC',
+      ],
+      scanNotice: null,
+      fieldLegend,
+    },
+    null,
+    2,
+  );
+  expect(weekdayOutput).toBe(expectedWeekday);
+  expect(
+    await runTool(page, 'Explain Cron', {
+      input: '0 9 * * 1-5',
+      options: { referenceTime: '2026-11-29T18:00:00Z' },
+    }),
+  ).toBe(expectedWeekday);
+  await expect(page.locator('#interactive-container')).toBeVisible();
+  await expect(page.locator('#interactive-container')).toContainText(
+    'Structured Result',
+  );
+  await expect(page.locator('#interactive-container')).toContainText(
+    '2026-11-30 09:00:00 UTC',
+  );
+
+  const sunday = JSON.parse(
+    await runTool(page, 'Explain Cron', {
+      input: '0 0 * * 7',
+      options: { referenceTime: '2024-01-01T00:00:00Z' },
+    }),
+  );
+  expect(sunday.humanReadable).toBe('Runs at 00:00 on Sundays');
+  expect(sunday.nextUpcomingExecutions).toEqual([
+    '2024-01-07 00:00:00 UTC',
+    '2024-01-14 00:00:00 UTC',
+    '2024-01-21 00:00:00 UTC',
+    '2024-01-28 00:00:00 UTC',
+    '2024-02-04 00:00:00 UTC',
+  ]);
+
+  const monthly = JSON.parse(
+    await runTool(page, 'Explain Cron', {
+      input: '0 0 1 * *',
+      options: { referenceTime: '2024-01-15T10:30:00Z' },
+    }),
+  );
+  expect(monthly.nextUpcomingExecutions).toEqual([
+    '2024-02-01 00:00:00 UTC',
+    '2024-03-01 00:00:00 UTC',
+    '2024-04-01 00:00:00 UTC',
+    '2024-05-01 00:00:00 UTC',
+    '2024-06-01 00:00:00 UTC',
+  ]);
+
+  const stepped = JSON.parse(
+    await runTool(page, 'Explain Cron', {
+      input: '*/5 * * * *',
+      options: { referenceTime: '2024-01-01T00:01:00Z' },
+    }),
+  );
+  expect(stepped.nextUpcomingExecutions).toEqual([
+    '2024-01-01 00:05:00 UTC',
+    '2024-01-01 00:10:00 UTC',
+    '2024-01-01 00:15:00 UTC',
+    '2024-01-01 00:20:00 UTC',
+    '2024-01-01 00:25:00 UTC',
+  ]);
+
+  const preset = JSON.parse(
+    await runTool(page, 'Explain Cron', {
+      input: '0 12 * * *',
+      options: {
+        preset: 'Every 5 minutes',
+        referenceTime: '2024-01-01T00:01:00Z',
+      },
+    }),
+  );
+  expect(preset.expression).toBe('*/5 * * * *');
+  expect(preset.humanReadable).toBe('Runs every 5 minutes');
+  await page.locator('#opt-preset').selectOption('(Custom Input)');
+
+  const union = JSON.parse(
+    await runTool(page, 'Explain Cron', {
+      input: '30 14 1,15 6 1-5',
+      options: { referenceTime: '2024-05-31T23:59:00Z' },
+    }),
+  );
+  expect(union.nextUpcomingExecutions).toEqual([
+    '2024-06-01 14:30:00 UTC',
+    '2024-06-03 14:30:00 UTC',
+    '2024-06-04 14:30:00 UTC',
+    '2024-06-05 14:30:00 UTC',
+    '2024-06-06 14:30:00 UTC',
+  ]);
+
+  const impossible = JSON.parse(
+    await runTool(page, 'Explain Cron', {
+      input: '0 0 31 2 *',
+      options: { referenceTime: '2024-01-01T00:00:00Z' },
+    }),
+  );
+  expect(impossible.nextUpcomingExecutions).toEqual([]);
+  expect(impossible.scanNotice).toBe(
+    'No execution times found within the five-year scan window.',
+  );
+
+  await expectFailure(page, 'Explain Cron', { input: '' });
+  await expectFailure(page, 'Explain Cron', { input: '* * * *' });
+  await expectFailure(page, 'Explain Cron', { input: '60 * * * *' });
+  await expectFailure(page, 'Explain Cron', { input: '0 24 * * *' });
+  await expectFailure(page, 'Explain Cron', { input: '0 0 32 * *' });
+  await expectFailure(page, 'Explain Cron', { input: '0 0 * * MON' });
+  await expectFailure(page, 'Explain Cron', { input: '0 0 * * 8' });
+  await expectFailure(page, 'Explain Cron', { input: '*/0 * * * *' });
+  await expectFailure(page, 'Explain Cron', { input: '1,,2 * * * *' });
+  await expectFailure(page, 'Explain Cron', {
+    input: '0 9 * * 1-5',
+    options: { referenceTime: '2024-02-30T00:00:00Z' },
+  });
+  await expectFailure(page, 'Explain Cron', {
+    input: '0 9 * * 1-5',
+    options: { referenceTime: 'not-a-date' },
+  });
+
+  await page.locator('#example').click();
+  await expect(page.locator('#input')).toHaveValue('0 9 * * 1-5');
+  await expect(page.locator('#status')).toContainText(
+    'Input changed. Run the tool again.',
+  );
+
+  await runTool(page, 'Explain Cron', {
+    input: '0 9 * * 1-5',
+    options: { referenceTime: '2026-11-29T18:00:00Z' },
+  });
+  await page.locator('#input').fill('* * * * *');
+  await expect(page.locator('#status')).toContainText(
+    'Input changed. Run the tool again.',
+  );
+  await expect(page.locator('#output')).toHaveValue('');
+
+  await runTool(page, 'Explain Cron', {
+    input: '0 9 * * 1-5',
+    options: { referenceTime: '2026-11-29T18:00:00Z' },
+  });
+  await page.locator('#opt-referenceTime').fill('2024-01-01T00:00:00Z');
+  await expect(page.locator('#status')).toContainText(
+    'Options changed. Run the tool again.',
+  );
+  await expect(page.locator('#output')).toHaveValue('');
+
+  await page.locator('#clear').click();
+  await expect(page.locator('#input')).toHaveValue('');
+  await expect(page.locator('#output')).toHaveValue('');
+  await page.locator('#reset').click();
+  await expect(page.locator('#opt-preset')).toHaveValue('(Custom Input)');
+  await expect(page.locator('#opt-referenceTime')).toHaveValue('');
+
+  await runTool(page, 'Explain Cron', {
+    input: '0 9 * * 1-5',
+    options: { referenceTime: '2026-11-29T18:00:00Z' },
+  });
+  await expectClipboard(context, page, expectedWeekday);
+  await expectDownload(page, 'cron-builder-export.json', expectedWeekday);
+  await expectLocalOnly(page, requests);
+  expect(errors).toEqual([]);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await verifyWorkspaceLayouts(page, 'cron-builder', browserName);
 });

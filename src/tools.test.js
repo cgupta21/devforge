@@ -1926,11 +1926,63 @@ test('Tool 92: IP & CIDR Calculator (IPv4 subnet mask, network/broadcast, /31, /
 });
 
 test('Tool 93: Cron Expression Builder (explanation, dialect, upcoming timestamps)', () => {
-  const cronRes = JSON.parse(run('cron-builder', '0 9 * * 1-5'));
-  assert.ok(cronRes.humanReadable.includes('09:00'));
-  assert.ok(cronRes.humanReadable.includes('weekday'));
-  assert.equal(cronRes.nextUpcomingExecutions.length, 5);
-  assert.throws(() => run('cron-builder', '* * *')); // invalid field count
+  const cronRes = JSON.parse(
+    run('cron-builder', '0 9 * * 1-5', 'Explain Cron', {
+      referenceTime: '2026-11-29T18:00:00Z',
+    }),
+  );
+  assert.equal(cronRes.humanReadable, 'Runs at 09:00 every weekday (Mon-Fri)');
+  assert.equal(cronRes.referenceTime, '2026-11-29T18:00:00.000Z');
+  assert.deepEqual(cronRes.nextUpcomingExecutions, [
+    '2026-11-30 09:00:00 UTC',
+    '2026-12-01 09:00:00 UTC',
+    '2026-12-02 09:00:00 UTC',
+    '2026-12-03 09:00:00 UTC',
+    '2026-12-04 09:00:00 UTC',
+  ]);
+
+  const sunday = JSON.parse(
+    run('cron-builder', '0 0 * * 7', 'Explain Cron', {
+      referenceTime: '2024-01-01T00:00:00Z',
+    }),
+  );
+  assert.equal(sunday.nextUpcomingExecutions[0], '2024-01-07 00:00:00 UTC');
+
+  const preset = JSON.parse(
+    run('cron-builder', '0 12 * * *', 'Explain Cron', {
+      preset: 'Every 5 minutes',
+      referenceTime: '2024-01-01T00:01:00Z',
+    }),
+  );
+  assert.equal(preset.expression, '*/5 * * * *');
+  assert.equal(preset.nextUpcomingExecutions[0], '2024-01-01 00:05:00 UTC');
+
+  const impossible = JSON.parse(
+    run('cron-builder', '0 0 31 2 *', 'Explain Cron', {
+      referenceTime: '2024-01-01T00:00:00Z',
+    }),
+  );
+  assert.deepEqual(impossible.nextUpcomingExecutions, []);
+  assert.match(impossible.scanNotice, /No execution times/);
+
+  for (const expr of [
+    '* * *',
+    '',
+    '60 * * * *',
+    '0 24 * * *',
+    '0 0 32 * *',
+    '0 0 * * MON',
+    '0 0 * * 8',
+    '*/0 * * * *',
+    '1,,2 * * * *',
+  ]) {
+    assert.throws(() => run('cron-builder', expr));
+  }
+  assert.throws(() =>
+    run('cron-builder', '0 0 * * *', 'Explain Cron', {
+      referenceTime: '2024-02-30T00:00:00Z',
+    }),
+  );
 });
 
 test('Tool 94: Date & Time Converter (ISO 8601, Unix timestamps, global timezones, custom tz)', () => {

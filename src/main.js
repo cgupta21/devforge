@@ -1284,7 +1284,7 @@ ${
     </div>
     <div class="editor-drop-zone">
       <div class="line-numbers" id="in-lines">1</div>
-      <textarea id="input" aria-label="Tool input" spellcheck="false" placeholder="${t.id === 'date-difference' ? 'Optional raw JSON with start/end, or two ISO dates…' : t.id === 'mime-inspector' ? 'Enter hex byte pairs, text:…, or import a binary file…' : "Enter input data here or click 'Example' above…"}"></textarea>
+      <textarea id="input" aria-label="Tool input" spellcheck="false" placeholder="${t.id === 'date-difference' ? 'Optional raw JSON with start/end, or two ISO dates…' : t.id === 'mime-inspector' ? 'Enter hex byte pairs, text:…, or import a binary file…' : t.id === 'cron-builder' ? 'Enter a five-field cron expression, for example 0 9 * * 1-5…' : "Enter input data here or click 'Example' above…"}"></textarea>
     </div>
     ${secondaryHtml}
     <div class="editor-foot">
@@ -1754,7 +1754,8 @@ ${
       t.id === 'aes-encrypt' ||
       t.id === 'datetime-converter' ||
       t.id === 'date-difference' ||
-      t.id === 'mime-inspector'
+      t.id === 'mime-inspector' ||
+      t.id === 'cron-builder'
     ) {
       ext = 'json';
       mime = 'application/json';
@@ -1934,7 +1935,8 @@ ${
             (isNetworkingTool(t.id) && hasNetworkingSummary(t.id)) ||
             (isConversionTool(t.id) && hasConversionSummary(t.id)) ||
             (isDateTimeTool(t.id) && DATE_TIME_STRUCTURED_TOOL_IDS.has(t.id)) ||
-            (isTestingTool(t.id) && t.id === 'mime-inspector')
+            (isTestingTool(t.id) &&
+              (t.id === 'mime-inspector' || t.id === 'cron-builder'))
           ) {
             const hasSummary = renderStructuredSummary(
               interactiveContainer,
