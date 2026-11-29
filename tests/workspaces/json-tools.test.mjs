@@ -533,3 +533,124 @@ test('json diff reports structural changes independent of key order', async (t) 
   await verifyWorkspaceLayouts(page, 'json-diff', browserName);
   expect(errors).toEqual([]);
 });
+
+test('jsonpath queries nested data safely with configurable expressions', async (t) => {
+  const { page, context, errors } = await openWorkspace(t, session, 'jsonpath');
+  const input = page.locator('#input');
+  const output = page.locator('#output');
+  const status = page.locator('#status');
+  const path = page.locator('#opt-path');
+  const run = page.locator('button.run[data-action="Evaluate Query"]');
+
+  const document = {
+    store: {
+      book: [
+        { title: 'The Pragmatic Programmer', author: 'Andy Hunt', price: 42 },
+        {
+          title: '安全 "Clean Code" \\ guide',
+          author: 'Robert C. Martin',
+          price: 38.5,
+        },
+      ],
+    },
+    安全: '值',
+    constructor: 'safe',
+  };
+  Object.defineProperty(document, '__proto__', {
+    value: { polluted: true },
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+  const json = JSON.stringify(document);
+  const report = (expression, matches) =>
+    JSON.stringify(
+      { path: expression, count: matches.length, matches },
+      null,
+      2,
+    );
+
+  await expect(path).toHaveValue('$.store.book[*].title');
+  await input.fill(json);
+  await run.click();
+  await expect(output).toHaveValue(
+    report('$.store.book[*].title', [
+      'The Pragmatic Programmer',
+      '安全 "Clean Code" \\ guide',
+    ]),
+  );
+  await expect(status).toContainText('Completed');
+
+  await path.fill('$.store.book[1].title');
+  await run.click();
+  await expect(output).toHaveValue(
+    report('$.store.book[1].title', ['安全 "Clean Code" \\ guide']),
+  );
+
+  await path.fill('$..author');
+  await run.click();
+  await expect(output).toHaveValue(
+    report('$..author', ['Andy Hunt', 'Robert C. Martin']),
+  );
+
+  await path.fill('$.安全');
+  await run.click();
+  await expect(output).toHaveValue(report('$.安全', ['值']));
+
+  await path.fill('$.constructor');
+  await run.click();
+  await expect(output).toHaveValue(report('$.constructor', ['safe']));
+  expect(await page.evaluate(() => typeof Object.prototype.constructor)).toBe(
+    'function',
+  );
+  expect(await page.evaluate(() => Object.prototype.polluted)).toBeUndefined();
+  expect(await page.evaluate(() => window.__jsonPathXss)).toBeUndefined();
+
+  await path.fill('$..[?(1==1)]');
+  await run.click();
+  await expect(status).toContainText(
+    'Error: JSONPath Error: Eval [?(expr)] prevented',
+  );
+  expect(await output.inputValue()).toBe('');
+
+  await path.fill('$.store');
+  await input.fill('{"broken":1,}');
+  await run.click();
+  await expect(status).toContainText('Error:');
+  expect(await output.inputValue()).toBe('');
+
+  await input.fill('');
+  await run.click();
+  await expect(status).toContainText(
+    'Error: Input is empty. Enter JSON to query.',
+  );
+
+  await input.fill(json);
+  await path.fill('$.store.book[0].price');
+  await run.click();
+  await expect(output).toHaveValue(report('$.store.book[0].price', [42]));
+
+  await page.locator('#copy').click();
+  await expectClipboard(context, page, await output.inputValue());
+
+  const pending = page.waitForEvent('download');
+  await page.locator('#download').click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toBe('jsonpath-export.json');
+  expect(await readFile(await download.path(), 'utf8')).toBe(
+    await output.inputValue(),
+  );
+
+  await path.fill('$.store');
+  await expect(output).toHaveValue('');
+  await expect(status).toContainText('Options changed. Run the tool again.');
+
+  await page.locator('#clear').click();
+  expect(await input.inputValue()).toBe('');
+  expect(await output.inputValue()).toBe('');
+  await page.locator('#reset').click();
+  expect(await output.inputValue()).toBe('');
+
+  await verifyWorkspaceLayouts(page, 'jsonpath', browserName);
+  expect(errors).toEqual([]);
+});
