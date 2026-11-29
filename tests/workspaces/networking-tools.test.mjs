@@ -395,3 +395,85 @@ test('cURL Converter parses quoted commands without executing them', async (t) =
   await expectLocalOnly(page, requests);
   expect(errors).toEqual([]);
 });
+
+test('HTTP Status Reference searches RFC 9110 records and filters categories', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'http-status-reference',
+  );
+  const requests = watchRequests(page);
+
+  // Published IETF status codes; the count and order are fixed reference data.
+  const allCodes = [
+    100, 101, 103, 200, 201, 202, 204, 206, 301, 302, 304, 307, 308, 400, 401,
+    403, 404, 405, 408, 409, 410, 413, 415, 422, 429, 500, 501, 502, 503, 504,
+  ];
+  expect(allCodes).toHaveLength(30);
+
+  const allOutput = await runTool(page, 'Search Reference', '');
+  expect(JSON.parse(allOutput).map((item) => item.code)).toEqual(allCodes);
+  await expect(page.locator('.net-summary-table tbody tr')).toHaveCount(30);
+
+  const clientOutput = await runTool(page, 'Search Reference', '', {
+    category: '4xx Client Error',
+  });
+  expect(JSON.parse(clientOutput).map((item) => item.code)).toEqual([
+    400, 401, 403, 404, 405, 408, 409, 410, 413, 415, 422, 429,
+  ]);
+
+  const serverOutput = await runTool(page, 'Search Reference', '', {
+    category: '5xx Server Error',
+  });
+  expect(JSON.parse(serverOutput).map((item) => item.code)).toEqual([
+    500, 501, 502, 503, 504,
+  ]);
+
+  const timeoutOutput = await runTool(page, 'Search Reference', 'timeout', {
+    category: 'All Categories',
+  });
+  expect(JSON.parse(timeoutOutput).map((item) => item.code)).toEqual([
+    408, 504,
+  ]);
+
+  expect(
+    await runTool(page, 'Search Reference', '999', {
+      category: 'All Categories',
+    }),
+  ).toBe('No HTTP status codes found matching "999".');
+
+  const missing = {
+    code: 404,
+    phrase: 'Not Found',
+    category: 'Client Error',
+    meaning: 'Server cannot find target requested resource.',
+    spec: 'RFC 9110 §15.5.5',
+  };
+  const finalExpected = JSON.stringify([missing], null, 2);
+  expect(
+    await runTool(page, 'Search Reference', '404', {
+      category: 'All Categories',
+    }),
+  ).toBe(finalExpected);
+  await expect(page.locator('.net-summary-table tbody tr')).toHaveCount(1);
+  await expect(
+    page.locator('.net-summary-table tbody tr td:nth-child(2)').first(),
+  ).toHaveText('Not Found');
+
+  await expectClipboard(context, page, finalExpected);
+  await expectDownload(
+    page,
+    'http-status-reference-export.json',
+    finalExpected,
+  );
+  await verifyCommonWorkspace(page, 'http-status-reference', {
+    action: 'Search Reference',
+    input: '404',
+    defaults: { category: 'All Categories' },
+    alternateOptions: { category: '4xx Client Error' },
+    expected: finalExpected,
+    filename: 'http-status-reference-export.json',
+  });
+  await expectLocalOnly(page, requests);
+  expect(errors).toEqual([]);
+});

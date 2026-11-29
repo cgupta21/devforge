@@ -1384,6 +1384,11 @@ ${
       t.id === 'csv-to-json' ||
       t.id === 'xml-to-json' ||
       t.id === 'url-parser' ||
+      t.id === 'http-status-reference' ||
+      t.id === 'http-header-inspector' ||
+      t.id === 'user-agent-parser' ||
+      t.id === 'ip-cidr-calculator' ||
+      t.id === 'query-string' ||
       t.id === 'number-base' ||
       t.id === 'utf8-inspector' ||
       t.id === 'multi-hash' ||
