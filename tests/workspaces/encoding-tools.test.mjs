@@ -680,3 +680,94 @@ test('html entities encode safely and decode as inert text', async (t) => {
   });
   expect(errors).toEqual([]);
 });
+
+test('utf8 inspector reports independent code points, bytes and graphemes', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'utf8-inspector',
+  );
+  const inspectExpected = (text) => {
+    const points = Array.from(text);
+    const segmenter = new Intl.Segmenter(undefined, {
+      granularity: 'grapheme',
+    });
+    const hex = (byte) => byte.toString(16).toUpperCase().padStart(2, '0');
+    const binary = (byte) => byte.toString(2).padStart(8, '0');
+    return {
+      summary: {
+        totalCharacters: text.length,
+        codePointCount: points.length,
+        graphemeClusterCount: Array.from(segmenter.segment(text)).length,
+        totalUtf8Bytes: Buffer.byteLength(text, 'utf8'),
+      },
+      characters: points.map((char, index) => {
+        const code = char.codePointAt(0);
+        const bytes = Array.from(Buffer.from(char, 'utf8'));
+        const units = [];
+        for (let i = 0; i < char.length; i++) {
+          const value = char.charCodeAt(i);
+          units.push(`0x${value.toString(16).toUpperCase().padStart(4, '0')}`);
+        }
+        return {
+          index: index + 1,
+          char,
+          codePoint: `U+${code.toString(16).toUpperCase().padStart(4, '0')}`,
+          decimal: code,
+          utf8Hex: bytes.map(hex).join(' '),
+          utf8Binary: bytes.map(binary).join(' '),
+          utf8ByteCount: bytes.length,
+          utf16Units: units.join(' '),
+        };
+      }),
+    };
+  };
+
+  const sample = 'Aé🔥';
+  const sampleReport = inspectExpected(sample);
+  expect(sampleReport.summary).toEqual({
+    totalCharacters: 4,
+    codePointCount: 3,
+    graphemeClusterCount: 3,
+    totalUtf8Bytes: 7,
+  });
+  expect(sampleReport.characters[2].utf8Hex).toBe('F0 9F 94 A5');
+  expect(sampleReport.characters[2].utf16Units).toBe('0xD83D 0xDD25');
+  expect(await runTool(page, 'Inspect UTF-8', sample)).toBe(
+    JSON.stringify(sampleReport, null, 2),
+  );
+
+  const whitespaceReport = inspectExpected('a b\tc\nd');
+  expect(whitespaceReport.summary).toEqual({
+    totalCharacters: 7,
+    codePointCount: 7,
+    graphemeClusterCount: 7,
+    totalUtf8Bytes: 7,
+  });
+  expect(await runTool(page, 'Inspect UTF-8', 'a b\tc\nd')).toBe(
+    JSON.stringify(whitespaceReport, null, 2),
+  );
+
+  const nullReport = inspectExpected('\u0000');
+  expect(nullReport.characters[0].decimal).toBe(0);
+  expect(nullReport.characters[0].utf8Hex).toBe('00');
+  expect(await runTool(page, 'Inspect UTF-8', '\u0000')).toBe(
+    JSON.stringify(nullReport, null, 2),
+  );
+
+  await expectFailure(page, 'Inspect UTF-8', '');
+
+  const finalInput = sample;
+  const finalExpected = JSON.stringify(sampleReport, null, 2);
+  expect(await runTool(page, 'Inspect UTF-8', finalInput)).toBe(finalExpected);
+
+  await expectClipboard(context, page, finalExpected);
+  await expectDownload(page, 'utf8-inspector-export.json', finalExpected);
+  await verifyCommonWorkspace(page, 'utf8-inspector', {
+    action: 'Inspect UTF-8',
+    input: finalInput,
+    expected: finalExpected,
+    filename: 'utf8-inspector-export.json',
+  });
+  expect(errors).toEqual([]);
+});

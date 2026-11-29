@@ -393,6 +393,7 @@ test('Tool 25: UTF-8 Inspector (code points, bytes, grapheme count)', () => {
   assert.equal(report.summary.codePointCount, 3);
   assert.equal(report.summary.totalUtf8Bytes, 6); // 1 ('A') + 1 (' ') + 4 ('🔥')
   assert.equal(report.characters[2].codePoint, 'U+1F525');
+  assert.equal(report.characters[2].utf16Units, '0xD83D 0xDD25');
   assert.throws(() => run('utf8-inspector', ''));
 });
 

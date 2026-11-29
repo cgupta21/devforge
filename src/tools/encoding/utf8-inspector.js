@@ -30,9 +30,12 @@ export function inspectUtf8Text(str) {
     const cp = char.codePointAt(0);
     const hexCodePoint = 'U+' + cp.toString(16).toUpperCase().padStart(4, '0');
     const bytes = stringToUtf8Bytes(char);
-    const utf16CodeUnits = Array.from(char).map(
-      (c) => '0x' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'),
-    );
+    const utf16CodeUnits = [];
+    for (let i = 0; i < char.length; i++) {
+      utf16CodeUnits.push(
+        '0x' + char.charCodeAt(i).toString(16).toUpperCase().padStart(4, '0'),
+      );
+    }
 
     return {
       index: index + 1,
