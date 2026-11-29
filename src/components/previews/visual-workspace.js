@@ -15,6 +15,7 @@ import {
 } from '../../tools/color/color-converter.js';
 import {
   buildGradientCss,
+  formatGradientCss,
   GRADIENT_PRESETS,
 } from '../../tools/css/css-gradient.js';
 import {
@@ -189,7 +190,9 @@ export function mountVisualTool(
 
   // 2. CSS Gradient Generator
   else if (tool.id === 'css-gradient') {
-    let config = { ...GRADIENT_PRESETS[0] };
+    wrapper.classList.add('gradient-workspace');
+    let config = structuredClone(GRADIENT_PRESETS[0]);
+    let format = 'background-image';
 
     const previewBox = document.createElement('div');
     previewBox.className = 'gradient-preview-box';
@@ -203,6 +206,7 @@ export function mountVisualTool(
 
     const statusEl = document.createElement('div');
     statusEl.className = 'qr-status';
+    statusEl.setAttribute('role', 'status');
     statusEl.textContent = 'Ready';
 
     const actionsRow = document.createElement('div');
@@ -210,79 +214,223 @@ export function mountVisualTool(
     const copyBtn = document.createElement('button');
     copyBtn.className = 'primary';
     copyBtn.textContent = 'Copy CSS';
+    let revision = 0;
     copyBtn.onclick = async () => {
-      try {
-        await navigator.clipboard.writeText(cssOutCode.textContent || '');
-        statusEl.className = 'qr-status is-success';
-        statusEl.textContent = 'Copied CSS to clipboard.';
-      } catch {
-        statusEl.className = 'qr-status is-error';
-        statusEl.textContent = 'Unable to copy CSS.';
-      }
+      const request = revision;
+      const copied = await copyToClipboard(cssOutCode.textContent);
+      if (request !== revision || !container.isConnected) return;
+      statusEl.className = copied
+        ? 'qr-status is-success'
+        : 'qr-status is-error';
+      statusEl.textContent = copied
+        ? 'Copied CSS to clipboard.'
+        : 'Unable to copy CSS.';
     };
+    const downloadBtn = document.createElement('button');
+    downloadBtn.className = 'btn-secondary';
+    downloadBtn.textContent = 'Download CSS';
+    downloadBtn.onclick = () =>
+      downloadFile(
+        'devforge-gradient.css',
+        cssOutCode.textContent,
+        'text/css;charset=utf-8',
+      );
     const resetBtn = document.createElement('button');
     resetBtn.className = 'btn-secondary';
     resetBtn.textContent = 'Reset Defaults';
 
-    actionsRow.append(copyBtn, resetBtn);
+    actionsRow.append(copyBtn, downloadBtn, resetBtn);
     previewCol.append(previewBox, cssOutPre, statusEl, actionsRow);
 
     const updateGradient = () => {
+      revision++;
+      let error = '';
+      if (config.stops.some(({ color }) => !CSS.supports('color', color))) {
+        error = 'Enter a valid CSS color for every stop.';
+      } else if (
+        config.stops.some(
+          ({ position }) =>
+            !Number.isFinite(position) || position < 0 || position > 100,
+        )
+      ) {
+        error = 'Enter a position between 0 and 100 for every stop.';
+      } else if (
+        config.type !== 'radial' &&
+        (!angleNumber.value || !angleNumber.validity.valid)
+      ) {
+        error = 'Enter a whole angle between 0 and 360 degrees.';
+      }
       const css = buildGradientCss(config);
-      previewBox.style.backgroundImage = css;
-      const decl = `background-image: ${css};`;
-      cssOutCode.textContent = decl;
-      syncOutput(decl, config);
+      if (!error && !CSS.supports('background-image', css)) {
+        error = 'The current settings do not make a valid CSS gradient.';
+      }
+      previewBox.style.backgroundImage = error ? '' : css;
+      cssOutCode.textContent = error ? '' : formatGradientCss(css, format);
+      copyBtn.disabled = downloadBtn.disabled = Boolean(error);
+      statusEl.className = error ? 'qr-status is-error' : 'qr-status';
+      statusEl.textContent = error || 'CSS ready.';
     };
 
-    controlsCol.appendChild(
+    const select = (id, label, values, value, onChange) =>
       createSelectControl({
-        id: 'preset',
-        label: 'Preset',
-        options: GRADIENT_PRESETS.map((p) => ({
-          value: p.name,
-          label: p.name,
-        })),
-        value: config.name,
-        onChange: (name) => {
-          const match = GRADIENT_PRESETS.find((p) => p.name === name);
-          if (match) {
-            config = JSON.parse(JSON.stringify(match));
-            updateGradient();
-          }
-        },
-      }),
+        id,
+        label,
+        value,
+        onChange,
+        options: values.map(([value, label]) => ({ value, label })),
+      });
+    const presetControl = createSelectControl({
+      id: 'preset',
+      label: 'Preset',
+      options: GRADIENT_PRESETS.map((p) => ({
+        value: p.name,
+        label: p.name,
+      })),
+      value: config.name,
+      onChange: (name) => {
+        const match = GRADIENT_PRESETS.find((p) => p.name === name);
+        if (match) {
+          config = structuredClone(match);
+          refreshControls();
+        }
+      },
+    });
+    const typeControl = select(
+      'gradient-type',
+      'Gradient Type',
+      [
+        ['linear', 'Linear'],
+        ['radial', 'Radial'],
+        ['conic', 'Conic'],
+      ],
+      config.type,
+      (type) => {
+        config.type = type;
+        refreshControls();
+      },
+    );
+    const shapeControl = select(
+      'gradient-shape',
+      'Shape',
+      [
+        ['circle', 'Circle'],
+        ['ellipse', 'Ellipse'],
+      ],
+      'circle',
+      (shape) => {
+        config.shape = shape;
+        updateGradient();
+      },
     );
 
-    controlsCol.appendChild(
-      createSliderControl({
-        id: 'angle',
-        label: 'Angle',
-        min: 0,
-        max: 360,
-        value: config.angle || 90,
-        unit: 'deg',
-        onChange: (v) => {
-          config.angle = v;
-          updateGradient();
-        },
-      }),
+    const angleControl = createSliderControl({
+      id: 'angle',
+      label: 'Angle',
+      min: 0,
+      max: 360,
+      value: config.angle,
+      unit: 'deg',
+      onChange: (v) => {
+        config.angle = v;
+        updateGradient();
+      },
+    });
+    const angleNumber = angleControl.querySelector('input[type="number"]');
+    const angleSlider = angleControl.querySelector('input[type="range"]');
+    angleNumber.addEventListener('input', () => {
+      if (!angleNumber.value) updateGradient();
+    });
+    const formatControl = select(
+      'gradient-format',
+      'Output Format',
+      [
+        ['background-image', 'Background image'],
+        ['background', 'Background'],
+        ['full-rule', 'Full CSS rule'],
+      ],
+      format,
+      (value) => {
+        format = value;
+        updateGradient();
+      },
     );
 
-    resetBtn.onclick = () => {
-      config = JSON.parse(JSON.stringify(GRADIENT_PRESETS[0]));
-      const presetSel = controlsCol.querySelector('#select-preset');
-      if (presetSel) presetSel.value = config.name;
-      const angleS = controlsCol.querySelector('#slider-angle');
-      const angleN = controlsCol.querySelector('#num-angle');
-      if (angleS) angleS.value = String(config.angle ?? 135);
-      if (angleN) angleN.value = String(config.angle ?? 135);
+    const stops = document.createElement('fieldset');
+    stops.className = 'gradient-stops';
+    const addStop = document.createElement('button');
+    addStop.type = 'button';
+    addStop.className = 'btn-secondary';
+    addStop.textContent = 'Add Color Stop';
+    addStop.onclick = () => {
+      config.stops.push({ color: '#ffffff', position: 100 });
+      renderStops();
       updateGradient();
-      statusEl.className = 'qr-status';
+      stops.lastElementChild.querySelector('input').focus();
+    };
+
+    function renderStops() {
+      const legend = document.createElement('legend');
+      legend.textContent = 'Color stops';
+      stops.replaceChildren(legend);
+      for (const [index, stop] of config.stops.entries()) {
+        const row = document.createElement('div');
+        row.className = 'gradient-stop qr-field';
+        const n = index + 1;
+        row.innerHTML = `
+          <label>Color ${n}<input type="text" spellcheck="false"></label>
+          <label>Position ${n}<input type="number" min="0" max="100" step="any"></label>
+          <button type="button" class="btn-secondary" aria-label="Remove Color Stop ${n}">Remove</button>`;
+        const [color, position] = row.querySelectorAll('input');
+        color.value = stop.color;
+        position.value = stop.position;
+        color.oninput = () => {
+          stop.color = color.value.trim();
+          updateGradient();
+        };
+        position.oninput = () => {
+          stop.position = position.valueAsNumber;
+          updateGradient();
+        };
+        const remove = row.querySelector('button');
+        remove.disabled = config.stops.length <= 2;
+        remove.onclick = () => {
+          config.stops.splice(index, 1);
+          renderStops();
+          updateGradient();
+          addStop.focus();
+        };
+        stops.append(row);
+      }
+    }
+
+    const refreshControls = () => {
+      typeControl.querySelector('select').value = config.type;
+      shapeControl.querySelector('select').value = config.shape ?? 'circle';
+      angleNumber.value = angleSlider.value = String(config.angle ?? 90);
+      angleControl.hidden = config.type === 'radial';
+      shapeControl.hidden = config.type !== 'radial';
+      renderStops();
+      updateGradient();
+    };
+    controlsCol.append(
+      presetControl,
+      typeControl,
+      angleControl,
+      shapeControl,
+      stops,
+      addStop,
+      formatControl,
+    );
+    resetBtn.onclick = () => {
+      config = structuredClone(GRADIENT_PRESETS[0]);
+      format = 'background-image';
+      presetControl.querySelector('select').value = config.name;
+      formatControl.querySelector('select').value = format;
+      refreshControls();
       statusEl.textContent = 'Reset to defaults.';
     };
 
-    updateGradient();
+    refreshControls();
   } else if (tool.id === 'box-shadow') {
     const DEFAULT_LAYER = () => ({
       x: 12,

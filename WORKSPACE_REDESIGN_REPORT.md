@@ -74,13 +74,13 @@ This report is in progress. The existing route suite opened all 100 registered t
 - Token ac31b180c8a0e34982861649912b092fc83b61ba.
 - NanoID 28a58d7dfd1e66f9832b6c645e2143014d6cdc4b.
 - Feature branch feature/workspace-redesign. Both main and origin/main point to 5cd92a880a64f8e911dd3b2fffde78e2f084100c.
-- Local preview http://127.0.0.1:4175/. The Generator gate is complete. Next is CSS Gradient Generator.
+- Local preview http://127.0.0.1:4175/. The Generator gate is complete. Next is CSS Box Shadow Generator.
 
 ## Generator category gate
 
 The seven Generator workspaces passed 24 browser checks in each of Chromium, Firefox and WebKit, including expanded viewport checks. Clipboard readback was verified in Chromium. The build generated 107 pages, all 104 unit tests passed, all 100 routes and 16 smoke checks passed, formatting passed, and the audit reported zero vulnerabilities. Each check exited 0.
 
-Lorem Ipsum checkpoint c393b20e759192921badb805de529ed7bd880e01. UUID checkpoint c39320de5e9d13ae15e6d2e05362948562b2daa4. Both workspaces have a dark 1440 px screenshot and a light 375 px screenshot. Next is CSS Gradient Generator.
+Lorem Ipsum checkpoint c393b20e759192921badb805de529ed7bd880e01. UUID checkpoint c39320de5e9d13ae15e6d2e05362948562b2daa4. Both workspaces have a dark 1440 px screenshot and a light 375 px screenshot.
 
 ## Per-tool results
 
@@ -93,7 +93,7 @@ Lorem Ipsum checkpoint c393b20e759192921badb805de529ed7bd880e01. UUID checkpoint
 | Secure Random Number Generator | secure-random         | Generators            | FUNCTIONALLY VERIFIED   | FUNCTIONALLY VERIFIED   | Chromium, Firefox, WebKit | Exact large and negative bounds, unique results, validation, reset, clear and TXT bytes verified. Chromium clipboard readback passed. Both themes fit seven widths.                                      |
 | Chromium, Firefox, WebKit      |                       | Lorem Ipsum Generator | lorem-ipsum             | Generators              | FUNCTIONALLY VERIFIED     | FUNCTIONALLY VERIFIED                                                                                                                                                                                    | Chromium | 1 targeted test passed (exit 0). Unit/format/count, HTML bytes, clipboard, clear/reset and navigation checked. Dark 1440 and light 375 screenshots.          |
 | Chromium, Firefox, WebKit      |                       | UUID Generator        | uuid                    | Generators              | FUNCTIONALLY VERIFIED     | FUNCTIONALLY VERIFIED                                                                                                                                                                                    | Chromium | 1 targeted test passed (exit 0). Version and variant bits, 1–1000 values, copy, download, reset and navigation checked. Dark 1440 and light 375 screenshots. |
-| CSS Gradient Generator         | css-gradient          | CSS                   | PENDING                 | PENDING                 | —                         | Pending source review and browser coverage                                                                                                                                                               |
+| CSS Gradient Generator         | css-gradient          | CSS                   | FUNCTIONALLY VERIFIED   | FUNCTIONALLY VERIFIED   | Chromium                  | 1 targeted test passed (exit 0). Presets, all types, synchronized angle, edited stops, computed preview, format, validation, reset and exact exports. Screenshots at 375 and 1440 px.                    |
 | CSS Box Shadow Generator       | box-shadow            | CSS                   | PENDING                 | PENDING                 | —                         | Pending source review and browser coverage                                                                                                                                                               |
 | Border Radius Generator        | border-radius         | CSS                   | PENDING                 | PENDING                 | —                         | Pending source review and browser coverage                                                                                                                                                               |
 | Flexbox Playground             | flexbox-playground    | CSS                   | PENDING                 | PENDING                 | —                         | Pending source review and browser coverage                                                                                                                                                               |

@@ -3040,6 +3040,41 @@ footer {
   gap: 10px;
 }
 
+.gradient-workspace [hidden] {
+  display: none;
+}
+
+.gradient-stops {
+  min-inline-size: 0;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.gradient-stop {
+  margin-block: 8px;
+}
+
+.gradient-stop label {
+  min-width: 0;
+}
+
+.gradient-workspace .gradient-stop {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(66px, 0.45fr) auto;
+  align-items: end;
+  gap: 6px;
+}
+
+.gradient-workspace .visual-controls-col .btn-secondary {
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel-elevated);
+  color: var(--text);
+}
+
 .qr-field {
   display: flex;
   flex-direction: column;
@@ -3411,7 +3446,8 @@ footer {
     .nanoid-workspace,
     .number-workspace,
     .lorem-workspace,
-    .uuid-workspace
+    .uuid-workspace,
+    .gradient-workspace
   )
   :is(
     .visual-preview-col,
@@ -3431,7 +3467,8 @@ footer {
     .nanoid-workspace,
     .number-workspace,
     .lorem-workspace,
-    .uuid-workspace
+    .uuid-workspace,
+    .gradient-workspace
   )
   .qr-status.is-success {
   color: #17653a;
@@ -3445,7 +3482,8 @@ footer {
     .nanoid-workspace,
     .number-workspace,
     .lorem-workspace,
-    .uuid-workspace
+    .uuid-workspace,
+    .gradient-workspace
   )
   .qr-status.is-error {
   color: var(--red);

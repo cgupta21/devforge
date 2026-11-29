@@ -1,0 +1,121 @@
+import { mkdir, readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { before, test } from 'node:test';
+import { expect } from '@playwright/test';
+import {
+  expectWorkspaceToFit,
+  openWorkspace,
+  startWorkspaceBrowser,
+} from './browser.mjs';
+
+const browserName = process.env.DEVFORGE_TEST_BROWSER || 'chromium';
+let session;
+before(async (test) => {
+  session = await startWorkspaceBrowser(test, browserName);
+});
+
+async function verifyLayouts(page, id) {
+  const widths = process.env.DEVFORGE_EXPANDED
+    ? [320, 375, 390, 768, 1024, 1440, 1686]
+    : [375, 1440];
+  for (const theme of ['dark', 'light']) {
+    if (theme === 'light')
+      await page.getByRole('button', { name: 'Switch theme' }).click();
+    for (const width of widths) {
+      await expectWorkspaceToFit(page, width);
+      const directory = process.env.DEVFORGE_SCREENSHOTS;
+      if (
+        directory &&
+        browserName === 'chromium' &&
+        width === (theme === 'light' ? 375 : 1440)
+      ) {
+        await mkdir(directory, { recursive: true });
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.screenshot({
+          path: resolve(directory, [id, theme, width].join('-') + '.png'),
+          fullPage: true,
+        });
+      }
+    }
+  }
+}
+
+test('css-gradient keeps its controls, browser preview and exports in sync', async (test) => {
+  const { page, context, errors } = await openWorkspace(
+    test,
+    session,
+    'css-gradient',
+  );
+  const workspace = page.locator('#interactive-container');
+  const angle = workspace.getByRole('spinbutton', {
+    name: 'Angle numeric value',
+  });
+  const output = workspace.locator('pre code');
+  const preview = workspace.locator('.gradient-preview-box');
+  const button = (name) => workspace.getByRole('button', { name, exact: true });
+  const preset = workspace.getByLabel('Preset', { exact: true });
+  await expect(output).toHaveText(
+    'background-image: linear-gradient(135deg, #171717 0%, #A31C1B 50%, #D12F2F 100%);',
+  );
+  await preset.selectOption('High Precision (Conic)');
+  await expect(angle).toHaveValue('0', { timeout: 2000 });
+  await expect(output).toContainText('conic-gradient(from 0deg');
+  await preset.selectOption('Molten Core (Radial)');
+  await expect(angle).toBeHidden();
+  await workspace.getByLabel('Shape').selectOption('ellipse');
+  await expect(output).toContainText('radial-gradient(ellipse');
+  await workspace.getByLabel('Gradient Type').selectOption('linear');
+  await angle.fill('45');
+  await expect(
+    workspace.getByRole('slider', { name: 'Angle slider' }),
+  ).toHaveValue('45');
+  await button('Add Color Stop').click();
+  await workspace.getByLabel('Color 4', { exact: true }).fill('blue');
+  await workspace.getByLabel('Position 4', { exact: true }).fill('85');
+  await button('Remove Color Stop 3').click();
+  const gradient = 'linear-gradient(45deg, #D12F2F 0%, #A31C1B 40%, blue 85%)';
+  await expect(output).toHaveText('background-image: ' + gradient + ';');
+  const computed = await preview.evaluate(
+    (element) => getComputedStyle(element).backgroundImage,
+  );
+  expect(computed).toContain('linear-gradient(45deg');
+  expect(computed).toContain('rgb(0, 0, 255) 85%');
+  await workspace.getByLabel('Color 3', { exact: true }).fill('invalid-color');
+  await expect(workspace.getByRole('status')).toContainText('valid CSS color');
+  await expect(button('Copy CSS')).toBeDisabled();
+  await workspace.getByLabel('Color 3', { exact: true }).fill('blue');
+  const format = workspace.getByLabel('Output Format');
+  await format.selectOption('background');
+  await expect(output).toHaveText('background: ' + gradient + ';');
+  await format.selectOption('full-rule');
+  const rule =
+    '.devforge-gradient {\n  background-image: ' +
+    gradient +
+    ';\n  background-repeat: no-repeat;\n}';
+  expect(await output.textContent()).toBe(rule);
+  const pending = page.waitForEvent('download');
+  await button('Download CSS').click();
+  const file = await pending;
+  expect(file.suggestedFilename()).toBe('devforge-gradient.css');
+  expect(await readFile(await file.path(), 'utf8')).toBe(rule);
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await button('Copy CSS').click();
+    await expect(workspace.getByRole('status')).toHaveText(
+      'Copied CSS to clipboard.',
+    );
+    expect(
+      (await page.evaluate(() => navigator.clipboard.readText())).replaceAll(
+        '\r\n',
+        '\n',
+      ),
+    ).toBe(rule);
+  }
+  await verifyLayouts(page, 'css-gradient');
+  await button('Reset Defaults').click();
+  await expect(preset).toHaveValue('Industrial Forge (Brand)');
+  await expect(angle).toHaveValue('135');
+  await expect(format).toHaveValue('background-image');
+  await expect(output).toContainText('linear-gradient(135deg');
+  expect(errors).toEqual([]);
+});

@@ -550,6 +550,7 @@ function openTool(t) {
     'secure-random',
     'lorem-ipsum',
     'uuid',
+    'css-gradient',
   ].includes(t.id);
 
   const actionButtons = t.actions
@@ -822,7 +823,6 @@ ${
   });
 
   const customVisualGenerators = [
-    'css-gradient',
     'box-shadow',
     'border-radius',
     'flexbox-playground',
