@@ -238,3 +238,78 @@ test('base64url stays distinct from standard Base64 and honors padding', async (
   });
   expect(errors).toEqual([]);
 });
+
+test('base32 matches RFC 4648 vectors and preserves UTF-8 bytes', async (t) => {
+  const { page, context, errors } = await openWorkspace(t, session, 'base32');
+
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const base32Expected = (text, padding = true) => {
+    const bytes = Buffer.from(text, 'utf8');
+    let bits = 0;
+    let value = 0;
+    let output = '';
+    for (const byte of bytes) {
+      value = (value << 8) | byte;
+      bits += 8;
+      while (bits >= 5) {
+        output += alphabet[(value >>> (bits - 5)) & 31];
+        bits -= 5;
+      }
+    }
+    if (bits > 0) output += alphabet[(value << (5 - bits)) & 31];
+    while (padding && output.length % 8 !== 0) output += '=';
+    return output;
+  };
+
+  const rfcVectors = [
+    ['f', 'MY======'],
+    ['fo', 'MZXQ===='],
+    ['foo', 'MZXW6==='],
+    ['foob', 'MZXW6YQ='],
+    ['fooba', 'MZXW6YTB'],
+    ['foobar', 'MZXW6YTBOI======'],
+  ];
+  for (const [text, expected] of rfcVectors) {
+    expect(base32Expected(text)).toBe(expected);
+    expect(await runTool(page, 'Encode', text, { padding: true })).toBe(
+      expected,
+    );
+  }
+  expect(await runTool(page, 'Encode', 'foobar', { padding: false })).toBe(
+    'MZXW6YTBOI',
+  );
+  expect(await runTool(page, 'Encode', 'café', { padding: true })).toBe(
+    'MNQWNQ5J',
+  );
+  expect(await runTool(page, 'Encode', '🔥', { padding: true })).toBe(
+    '6CPZJJI=',
+  );
+  expect(await runTool(page, 'Encode', '')).toBe('');
+
+  expect(await runTool(page, 'Decode', 'mzxw6ytboi======')).toBe('foobar');
+  expect(await runTool(page, 'Decode', '6CPZJJI=')).toBe('🔥');
+  expect(await runTool(page, 'Decode', '')).toBe('');
+
+  await expectFailure(page, 'Decode', '1');
+  await expectFailure(page, 'Decode', 'MZXW689');
+
+  const finalInput = 'a b\tc\nd';
+  const finalExpected = base32Expected(finalInput);
+  expect(finalExpected).toBe('MEQGECLDBJSA====');
+  expect(await runTool(page, 'Encode', finalInput, { padding: true })).toBe(
+    finalExpected,
+  );
+
+  await expectClipboard(context, page, finalExpected);
+  await expectDownload(page, 'base32-export.txt', finalExpected);
+  await verifyCommonWorkspace(page, 'base32', {
+    action: 'Encode',
+    input: finalInput,
+    options: { padding: true },
+    defaults: { padding: true },
+    alternateOptions: { padding: false },
+    expected: finalExpected,
+    filename: 'base32-export.txt',
+  });
+  expect(errors).toEqual([]);
+});
