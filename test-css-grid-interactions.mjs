@@ -1,9 +1,12 @@
-import { chromium } from 'file:///C:/CG_PROJECT/DevForge/node_modules/playwright/index.mjs';
-import path from 'path';
+import { mkdir } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { test } from 'node:test';
+import {
+  expectWorkspaceToFit,
+  startWorkspaceBrowser,
+} from './tests/workspaces/browser.mjs';
 
-const ARTIFACT_DIR =
-  'C:\\Users\\gupta\\.gemini\\antigravity\\brain\\989fe0b3-ecf2-4fb7-9ecc-d84c1ce11c69\\scratch';
-const URL = 'http://localhost:4173/#css-grid';
+const ARTIFACT_DIR = process.env.DEVFORGE_SCREENSHOTS;
 
 async function setNum(page, id, val) {
   const el = page.locator(`#${id}`);
@@ -17,12 +20,15 @@ async function setSlider(page, id, val) {
   await el.dispatchEvent('input');
 }
 
-async function run() {
-  console.log('[CSS Grid Test] Launching Chromium...');
-  const browser = await chromium.launch({ headless: true });
+async function run(test) {
+  const browserName = process.env.DEVFORGE_TEST_BROWSER || 'chromium';
+  const { browser, origin } = await startWorkspaceBrowser(test, browserName);
+  const URL = origin + '/tools/css-grid/';
   const context = await browser.newContext({
-    viewport: { width: 1280, height: 900 },
-    permissions: ['clipboard-read', 'clipboard-write'],
+    viewport: { width: 1440, height: 900 },
+    ...(browserName === 'chromium'
+      ? { permissions: ['clipboard-read', 'clipboard-write'] }
+      : {}),
   });
   const page = await context.newPage();
 
@@ -93,7 +99,6 @@ async function run() {
   if (itemCount !== 6) {
     throw new Error(`Expected 6 initial items, got: ${itemCount}`);
   }
-  await page.screenshot({ path: path.join(ARTIFACT_DIR, 'grid-default.png') });
 
   // B. Four columns, three rows, twelve visible cells
   console.log(
@@ -128,9 +133,6 @@ async function run() {
       `Expected 4 computed column tracks, got ${colTracks.length}: ${computedCols}`,
     );
   }
-  await page.screenshot({
-    path: path.join(ARTIFACT_DIR, 'grid-4x3-12cells.png'),
-  });
 
   // C. Two columns, four rows, eight visible cells
   console.log(
@@ -190,9 +192,6 @@ async function run() {
   if (computedGaps.rowGap !== '24px' || computedGaps.columnGap !== '12px') {
     throw new Error(`Computed gaps mismatch: ${JSON.stringify(computedGaps)}`);
   }
-  await page.screenshot({
-    path: path.join(ARTIFACT_DIR, 'grid-independent-gaps.png'),
-  });
 
   // F. Fractional track sizing
   console.log('[CSS Grid Test] F. Testing fractional track sizing...');
@@ -222,9 +221,6 @@ async function run() {
   if (!cssText.includes('grid-template-columns: 150px 1fr 2fr;')) {
     throw new Error(`Expected 150px 1fr 2fr, got: ${cssText}`);
   }
-  await page.screenshot({
-    path: path.join(ARTIFACT_DIR, 'grid-custom-tracks.png'),
-  });
 
   // H. Container alignment settings
   console.log('[CSS Grid Test] H. Testing container alignment settings...');
@@ -305,9 +301,6 @@ async function run() {
     .locator('.grid-preview-item[data-item-index="0"]')
     .evaluate((el) => getComputedStyle(el).gridColumn);
   console.log('  Item 1 computed gridColumn:', item1Col);
-  await page.screenshot({
-    path: path.join(ARTIFACT_DIR, 'grid-col-spanning.png'),
-  });
 
   // M. Item spanning multiple rows
   console.log('[CSS Grid Test] M. Testing item spanning multiple rows...');
@@ -385,32 +378,36 @@ async function run() {
     throw new Error('Complete CSS missing container or items');
   }
 
-  // R. Copy CSS and Copy HTML
-  console.log('[CSS Grid Test] R. Testing clipboard copy actions...');
-  await page.locator('#grid-copy-css').click();
-  await page.waitForTimeout(100);
-  let clipText = await page.evaluate(() => navigator.clipboard.readText());
-  const norm = (s) => s.replace(/\r\n/g, '\n').trim();
-  console.log(
-    '  Clip text length:',
-    clipText.length,
-    'Full CSS length:',
-    fullCss.length,
-  );
-  if (norm(clipText) !== norm(fullCss)) {
-    throw new Error(
-      `Copied CSS text does not match output panel text. Clip:\n${norm(clipText)}\nFull:\n${norm(fullCss)}`,
+  if (browserName === 'chromium') {
+    // R. Copy CSS and Copy HTML
+    console.log('[CSS Grid Test] R. Testing clipboard copy actions...');
+    await page.locator('#grid-copy-css').click();
+    await page.waitForTimeout(100);
+    let clipText = await page.evaluate(() => navigator.clipboard.readText());
+    const norm = (s) => s.replace(/\r\n/g, '\n').trim();
+    console.log(
+      '  Clip text length:',
+      clipText.length,
+      'Full CSS length:',
+      fullCss.length,
     );
-  }
-  console.log('  Copied CSS verified matching.');
+    if (norm(clipText) !== norm(fullCss)) {
+      throw new Error(
+        `Copied CSS text does not match output panel text. Clip:\n${norm(clipText)}\nFull:\n${norm(fullCss)}`,
+      );
+    }
+    console.log('  Copied CSS verified matching.');
 
-  await page.locator('#grid-copy-html').click();
-  await page.waitForTimeout(100);
-  clipText = await page.evaluate(() => navigator.clipboard.readText());
-  if (!clipText.includes('<div class="grid-container">')) {
-    throw new Error('Copied HTML text does not contain grid container markup');
+    await page.locator('#grid-copy-html').click();
+    await page.waitForTimeout(100);
+    clipText = await page.evaluate(() => navigator.clipboard.readText());
+    if (!clipText.includes('<div class="grid-container">')) {
+      throw new Error(
+        'Copied HTML text does not contain grid container markup',
+      );
+    }
+    console.log('  Copied HTML verified matching.');
   }
-  console.log('  Copied HTML verified matching.');
 
   // S. Reset Defaults
   console.log('[CSS Grid Test] S. Testing Reset Defaults...');
@@ -433,7 +430,7 @@ async function run() {
 
   // T. Navigation away and return
   console.log('[CSS Grid Test] T. Testing navigation away and return...');
-  await page.goto('http://localhost:4173/#flexbox-playground', {
+  await page.goto(origin + '/#flexbox-playground', {
     waitUntil: 'networkidle',
   });
   await page.waitForSelector('.flex-preview-box', { timeout: 10000 });
@@ -477,10 +474,6 @@ async function run() {
   if (!cssText.includes('gap: 64px 37px;')) {
     throw new Error(`Expected gap: 64px 37px;, got: ${cssText}`);
   }
-  await page.screenshot({
-    path: path.join(ARTIFACT_DIR, 'grid-11x3-autofill.png'),
-  });
-  console.log('  Captured grid-11x3-autofill.png');
 
   // ==========================================
   // SECTION X: Testing Custom Placement Mode & Empty Track Guides
@@ -502,15 +495,18 @@ async function run() {
   if (cssText.includes('grid-cell-guide')) {
     throw new Error('grid-cell-guide must not appear in exported CSS');
   }
-  await page.locator('#grid-copy-html').click();
-  const copiedHtml = await page.evaluate(() => navigator.clipboard.readText());
-  if (copiedHtml.includes('grid-cell-guide')) {
-    throw new Error('grid-cell-guide must not appear in exported HTML');
+  if (browserName === 'chromium') {
+    await page.locator('#grid-copy-html').click();
+    const copiedHtml = await page.evaluate(() =>
+      navigator.clipboard.readText(),
+    );
+    if (
+      !copiedHtml.includes('<div class="grid-container">') ||
+      copiedHtml.includes('grid-cell-guide')
+    ) {
+      throw new Error('grid-cell-guide must not appear in exported HTML');
+    }
   }
-  await page.screenshot({
-    path: path.join(ARTIFACT_DIR, 'grid-custom-placement.png'),
-  });
-  console.log('  Captured grid-custom-placement.png');
 
   // ==========================================
   // SECTION Y: Button & Tab Styling Verification
@@ -558,59 +554,31 @@ async function run() {
       `Expected at least 2 collapsible details groups, got: ${detailsCount}`,
     );
   }
-  await page.screenshot({
-    path: path.join(ARTIFACT_DIR, 'grid-item-controls.png'),
-  });
-  console.log('  Captured grid-item-controls.png');
 
-  console.log('[CSS Grid Test] U. Testing theme switching...');
-  const themeToggle = page
-    .locator('#theme-toggle, [data-action="toggle-theme"], .theme-toggle')
-    .first();
-  if (await themeToggle.isVisible()) {
-    await themeToggle.click();
-    await page.waitForTimeout(300);
-    await page.screenshot({
-      path: path.join(ARTIFACT_DIR, 'grid-light-theme.png'),
-    });
-    console.log('  Light theme screenshot captured.');
-    await themeToggle.click();
-    await page.waitForTimeout(300);
-  }
-
-  // Multi-resolution screenshots
-  console.log('[CSS Grid Test] Capturing multi-resolution screenshots...');
-  // 1. 1440x900 desktop
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.waitForTimeout(200);
-  await page.screenshot({ path: path.join(ARTIFACT_DIR, 'grid-1440.png') });
-
-  // 2. 1686x1000 desktop
-  await page.setViewportSize({ width: 1686, height: 1000 });
-  await page.waitForTimeout(200);
-  await page.screenshot({ path: path.join(ARTIFACT_DIR, 'grid-1686.png') });
-
-  // 3. 768x1024 tablet
-  await page.setViewportSize({ width: 768, height: 1024 });
-  await page.waitForTimeout(200);
-  await page.screenshot({ path: path.join(ARTIFACT_DIR, 'grid-768.png') });
-
-  // 4. 375x812 mobile
-  await page.setViewportSize({ width: 375, height: 812 });
-  await page.waitForTimeout(200);
-  await page.screenshot({ path: path.join(ARTIFACT_DIR, 'grid-375.png') });
-
-  // V. Mobile layout (390x844) & overflow check
-  console.log('[CSS Grid Test] V. Testing mobile layout (390x844)...');
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(300);
-  const mobileOverflow = await page.evaluate(
-    () => document.documentElement.scrollWidth > window.innerWidth,
-  );
-  console.log('  Mobile horizontal overflow:', mobileOverflow);
-  await page.screenshot({ path: path.join(ARTIFACT_DIR, 'grid-mobile.png') });
-  if (mobileOverflow) {
-    throw new Error('Detected horizontal page overflow on mobile viewport!');
+  const widths = process.env.DEVFORGE_EXPANDED
+    ? [320, 375, 390, 768, 1024, 1440, 1686]
+    : [375, 1440];
+  for (const theme of ['dark', 'light']) {
+    if (theme === 'light')
+      await page.getByRole('button', { name: 'Switch theme' }).click();
+    for (const width of widths) {
+      await expectWorkspaceToFit(page, width);
+      if (
+        ARTIFACT_DIR &&
+        browserName === 'chromium' &&
+        width === (theme === 'light' ? 375 : 1440)
+      ) {
+        await mkdir(ARTIFACT_DIR, { recursive: true });
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.screenshot({
+          path: resolve(
+            ARTIFACT_DIR,
+            'css-grid-' + theme + '-' + width + '.png',
+          ),
+          fullPage: true,
+        });
+      }
+    }
   }
 
   console.log(`[CSS Grid Test] Total page/console errors: ${errors.length}`);
@@ -618,17 +586,9 @@ async function run() {
     throw new Error(`Detected errors: ${JSON.stringify(errors)}`);
   }
 
-  await browser.close();
   console.log(
     '[CSS Grid Test] ALL 22 TEST CASES (A-V) PASSED WITH EXIT CODE 0!',
   );
 }
 
-run()
-  .then(() => {
-    process.exit(0);
-  })
-  .catch((e) => {
-    console.error('[CSS Grid Test] FAILED:', e);
-    process.exit(1);
-  });
+test('css-grid verifies grid placement, controls and exported CSS', run);
