@@ -74,7 +74,7 @@ This report is in progress. The existing route suite opened all 100 registered t
 - Token ac31b180c8a0e34982861649912b092fc83b61ba.
 - NanoID 28a58d7dfd1e66f9832b6c645e2143014d6cdc4b.
 - Feature branch feature/workspace-redesign. Both main and origin/main point to 5cd92a880a64f8e911dd3b2fffde78e2f084100c.
-- Local preview http://127.0.0.1:4175/. The Generator and CSS gates are complete. Next is Color Format Converter.
+- Local preview http://127.0.0.1:4175/. The Generator and CSS gates are complete. Design is on hold pending owner approval.
 
 ## Generator category gate
 
@@ -86,7 +86,13 @@ Lorem Ipsum checkpoint c393b20e759192921badb805de529ed7bd880e01. UUID checkpoint
 
 All ten CSS workspaces passed expanded tests in Chromium, Firefox and WebKit (10 checks and exit 0 per browser on the final CSS run). The gate fixed 320 px Box Shadow output overflow and used a browser-generated PNG to verify Filter image decoding in WebKit. The 24 Generator regressions passed in Chromium. The category production build generated 107 pages. Unit tests (104), routes (100), smoke checks (16), formatting and audit passed. The audit reported zero vulnerabilities.
 
-CSS Animation checkpoint f98fd204039b96442e1d60bcb6ced9fc6cac1ac3. New tools each have a dark 1440 px and light 375 px screenshot. The next tool is Color Format Converter.
+CSS Animation checkpoint f98fd204039b96442e1d60bcb6ced9fc6cac1ac3. New tools each have a dark 1440 px and light 375 px screenshot. Design is on hold pending owner approval.
+
+## Owner approval hold
+
+17 completed and checkpointed. 83 remain. The verified CSS implementation checkpoint is 8c5d187c8645d1e79813acb61d1f0e3657f2140f.
+
+Color Converter has in-progress working-tree edits and one passing targeted Chromium check from before the hold. It is outside the completed count and awaits owner approval before Design work resumes.
 
 ## Per-tool results
 
@@ -109,7 +115,7 @@ CSS Animation checkpoint f98fd204039b96442e1d60bcb6ced9fc6cac1ac3. New tools eac
 | Chromium, Firefox, WebKit      |                       | CSS Filter Generator     | css-filter              | CSS                     | FUNCTIONALLY VERIFIED     | FUNCTIONALLY VERIFIED                                                                                                                                                                                    | Chromium | 1 targeted test passed (exit 0). Computed filter chain, local image decoding, formats, clipboard and reset checked. Screenshots at 375 and 1440 px.                                   |
 | Chromium, Firefox, WebKit      |                       | CSS Unit Converter       | css-unit-converter      | CSS                     | FUNCTIONALLY VERIFIED     | FUNCTIONALLY VERIFIED                                                                                                                                                                                    | Chromium | 1 targeted test passed (exit 0). Independent font, viewport and physical conversions, signed inputs, target, validation, copy and reset. Screenshots at 375 and 1440 px.              |
 | Chromium, Firefox, WebKit      |                       | CSS Animation Generator  | css-animation           | CSS                     | FUNCTIONALLY VERIFIED     | FUNCTIONALLY VERIFIED                                                                                                                                                                                    | Chromium | 1 targeted test passed (exit 0). Browser keyframes and playback, reduced motion, formats, clipboard, validation and reset. Screenshots at 375 and 1440 px.                            |
-| Color Converter                | color-converter       | Design                   | PENDING                 | PENDING                 | —                         | Pending source review and browser coverage                                                                                                                                                               |
+| Color Converter                | color-converter       | Design                   | PENDING                 | PENDING                 | Chromium (initial check)  | Uncommitted draft. The targeted test passed before the hold. Owner approval is pending.                                                                                                                  |
 | Color Palette Generator        | color-palette         | Design                   | PENDING                 | PENDING                 | —                         | Pending source review and browser coverage                                                                                                                                                               |
 | Accessibility Contrast Checker | contrast-checker      | Accessibility            | PENDING                 | PENDING                 | —                         | Pending source review and browser coverage                                                                                                                                                               |
 | SVG Optimizer                  | svg-optimizer         | SVG                      | PENDING                 | PENDING                 | —                         | Pending source review and browser coverage                                                                                                                                                               |
