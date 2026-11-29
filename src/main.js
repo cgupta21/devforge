@@ -46,6 +46,126 @@ const JSON_ACTION_MAP = {
 };
 const isJsonTool = (id) => JSON_TOOL_IDS.has(id);
 
+const ENCODING_TOOL_IDS = new Set([
+  'base64',
+  'base64url',
+  'base32',
+  'base58',
+  'hex',
+  'binary',
+  'ascii',
+  'unicode',
+  'html-entities',
+  'utf8-inspector',
+  'url',
+]);
+const ENCODING_ACTION_MAP = {
+  base64: { Encode: 'Encode', Decode: 'Decode' },
+  base64url: {
+    Encode: 'Encode',
+    Decode: 'Decode',
+    'Standard to Base64URL': 'Standard to Base64URL',
+  },
+  base32: { Encode: 'Encode', Decode: 'Decode' },
+  base58: { Encode: 'Encode', Decode: 'Decode' },
+  hex: { Encode: 'Encode', Decode: 'Decode' },
+  binary: { Encode: 'Text to Binary', Decode: 'Binary to Text' },
+  ascii: { Encode: 'Text to ASCII', Decode: 'ASCII to Text' },
+  unicode: {
+    'To Escapes': 'Text to Unicode',
+    'To Text': 'Unicode to Text',
+  },
+  'html-entities': { Encode: 'Encode', Decode: 'Decode' },
+  'utf8-inspector': { 'Inspect UTF-8': 'Inspect' },
+  url: { Encode: 'Encode', Decode: 'Decode' },
+};
+const ENCODING_VISIBLE_ACTIONS = {
+  base64url: ['Encode', 'Decode', 'Standard to Base64URL'],
+};
+const ENCODING_OPTIONS = {
+  base64url: [
+    {
+      id: 'padding',
+      label: 'Include Padding (=)',
+      type: 'checkbox',
+      default: false,
+    },
+  ],
+  base32: [
+    {
+      id: 'padding',
+      label: 'Include Padding (=)',
+      type: 'checkbox',
+      default: true,
+    },
+  ],
+  hex: [
+    {
+      id: 'case',
+      label: 'Case',
+      type: 'select',
+      choices: ['lowercase', 'UPPERCASE'],
+      default: 'lowercase',
+    },
+    {
+      id: 'separator',
+      label: 'Separator',
+      type: 'select',
+      choices: ['None', 'Space', 'Colon', '0x prefix'],
+      default: 'None',
+    },
+  ],
+  binary: [
+    {
+      id: 'separator',
+      label: 'Separator',
+      type: 'select',
+      choices: ['Space', 'None', 'Comma', 'Hyphen'],
+      default: 'Space',
+    },
+  ],
+  ascii: [
+    {
+      id: 'separator',
+      label: 'Separator',
+      type: 'select',
+      choices: ['Space', 'Comma', 'Newline'],
+      default: 'Space',
+    },
+  ],
+  unicode: [
+    {
+      id: 'format',
+      label: 'Format',
+      type: 'select',
+      choices: ['\\uXXXX', '\\u{XXXXX}', 'U+XXXX'],
+      default: '\\uXXXX',
+    },
+  ],
+  'html-entities': [
+    {
+      id: 'mode',
+      label: 'Encode Mode',
+      type: 'select',
+      choices: ['Special Characters', 'All Characters (Numeric)'],
+      default: 'Special Characters',
+    },
+  ],
+  url: [
+    {
+      id: 'mode',
+      label: 'Mode',
+      type: 'select',
+      choices: ['Component (encodeURIComponent)', 'Full URI (encodeURI)'],
+      default: 'Component (encodeURIComponent)',
+    },
+  ],
+};
+const isEncodingTool = (id) => ENCODING_TOOL_IDS.has(id);
+const encodingOptions = (id) => ENCODING_OPTIONS[id] || [];
+const encodingAction = (id, action) =>
+  ENCODING_ACTION_MAP[id]?.[action] || action;
+
 document.addEventListener('visibilitychange', () => {
   document.documentElement.classList.toggle('page-hidden', document.hidden);
 });
@@ -511,7 +631,7 @@ function getOpInfo(toolId, action) {
       'unicode',
     ].includes(toolId)
   ) {
-    return action.includes('Decode')
+    return action.includes('Decode') || /\bto Text$/.test(action)
       ? { type: 'decoding', inSymbol: 'ENC ➔', outSymbol: '➔ RAW' }
       : { type: 'encoding', inSymbol: 'RAW ➔', outSymbol: '➔ ENC' };
   }
@@ -591,7 +711,9 @@ function openTool(t) {
   const visibleActions =
     t.id === 'json'
       ? ['Format JSON', 'Minify JSON', 'Validate JSON']
-      : t.actions;
+      : isEncodingTool(t.id)
+        ? ENCODING_VISIBLE_ACTIONS[t.id] || t.actions
+        : t.actions;
   const actionButtons = visibleActions
     .map(
       (a) =>
@@ -632,30 +754,35 @@ function openTool(t) {
         </div>
       `;
     }
-  } else if (!usesDedicatedWorkspace && t.options && t.options.length > 0) {
-    optionsHtml =
-      `<div class="toolbar-options">` +
-      t.options
-        .map((opt) => {
-          if (opt.type === 'select') {
-            const choices = opt.choices
-              .map(
-                (c) =>
-                  `<option value="${c}" ${c === opt.default ? 'selected' : ''}>${c}</option>`,
-              )
-              .join('');
-            return `<label class="opt-select-label">${opt.label} <select id="opt-${opt.id}">${choices}</select></label>`;
-          }
-          if (opt.type === 'checkbox') {
-            return `<label class="opt-checkbox" title="${opt.hint || ''}"><input type="checkbox" id="opt-${opt.id}" ${opt.default ? 'checked' : ''}> ${opt.label}</label>`;
-          }
-          if (opt.type === 'text') {
-            return `<label class="opt-text-label">${opt.label} <input type="text" id="opt-${opt.id}" value="${opt.default || ''}" class="opt-input-text"></label>`;
-          }
-          return '';
-        })
-        .join('') +
-      `</div>`;
+  } else if (!usesDedicatedWorkspace) {
+    const optionDefs = isEncodingTool(t.id)
+      ? encodingOptions(t.id)
+      : t.options || [];
+    if (optionDefs.length > 0) {
+      optionsHtml =
+        `<div class="toolbar-options">` +
+        optionDefs
+          .map((opt) => {
+            if (opt.type === 'select') {
+              const choices = opt.choices
+                .map(
+                  (c) =>
+                    `<option value="${escapeHtml(c)}" ${c === opt.default ? 'selected' : ''}>${escapeHtml(c)}</option>`,
+                )
+                .join('');
+              return `<label class="opt-select-label">${escapeHtml(opt.label)} <select id="opt-${opt.id}">${choices}</select></label>`;
+            }
+            if (opt.type === 'checkbox') {
+              return `<label class="opt-checkbox" title="${escapeHtml(opt.hint || '')}"><input type="checkbox" id="opt-${opt.id}" ${opt.default ? 'checked' : ''}> ${escapeHtml(opt.label)}</label>`;
+            }
+            if (opt.type === 'text') {
+              return `<label class="opt-text-label">${escapeHtml(opt.label)} <input type="text" id="opt-${opt.id}" value="${escapeHtml(opt.default || '')}" class="opt-input-text"></label>`;
+            }
+            return '';
+          })
+          .join('') +
+        `</div>`;
+    }
   }
 
   const secondaryDocument = {
@@ -742,7 +869,8 @@ ${
     <button id="example" class="ghost" title="Load sample input for this tool">Example</button>
     <label class="ghost file" title="Upload local file"><span class="btn-icon">${icons.upload}</span> Import<input id="file" type="file" hidden></label>
     <button id="clear" class="ghost" title="Clear inputs and outputs"><span class="btn-icon">${icons.clear}</span> Clear</button>
-    ${isJsonTool(t.id) ? '<button id="reset" class="ghost" title="Restore default options and clear results">Reset</button>' : ''}
+    ${isEncodingTool(t.id) ? '<button id="swap" class="ghost" title="Swap input and output values">⇄ Swap</button>' : ''}
+    ${isJsonTool(t.id) || isEncodingTool(t.id) ? '<button id="reset" class="ghost" title="Restore default options and clear results">Reset</button>' : ''}
   </div>
 </div>`
 }
@@ -835,9 +963,15 @@ ${
   const outCursor = $('#out-cursor');
   const interactiveContainer = $('#interactive-container');
   const editorsArea = $('#editors-area');
+  const usesStaleProtection = isJsonTool(t.id) || isEncodingTool(t.id);
 
-  function clearJsonResult(message = 'Ready.', state = 'idle') {
-    if (!isJsonTool(t.id)) return;
+  function clearWorkspaceResult(
+    message = 'Ready.',
+    state = 'idle',
+    opType = 'processing',
+    opDetail = null,
+  ) {
+    if (!usesStaleProtection) return;
     stop();
     output.value = '';
     updateLineNumbers(output, outLines);
@@ -845,7 +979,7 @@ ${
     interactiveContainer.innerHTML = '';
     interactiveContainer.style.display = 'none';
     editorsArea.style.display = 'grid';
-    status(message, state);
+    status(message, state, opType, opDetail);
   }
 
   function applyJsonDocument(value) {
@@ -906,12 +1040,13 @@ ${
     updateLineNumbers(input, inLines);
     updateStats(input.value, inCount);
     updateCursorPos(input, inCursor);
-    if (isJsonTool(t.id)) clearJsonResult('Input changed. Run the tool again.');
+    if (usesStaleProtection)
+      clearWorkspaceResult('Input changed. Run the tool again.');
   };
 
   if (secondaryInput) {
     secondaryInput.addEventListener('input', () =>
-      clearJsonResult('Secondary input changed. Run the tool again.'),
+      clearWorkspaceResult('Secondary input changed. Run the tool again.'),
     );
   }
 
@@ -961,13 +1096,13 @@ ${
     };
   });
 
-  if (isJsonTool(t.id)) {
+  if (usesStaleProtection) {
     document
       .querySelectorAll('.toolbar-options input, .toolbar-options select')
       .forEach((control) => {
         for (const eventName of ['input', 'change']) {
           control.addEventListener(eventName, () =>
-            clearJsonResult('Options changed. Run the tool again.'),
+            clearWorkspaceResult('Options changed. Run the tool again.'),
           );
         }
       });
@@ -1026,14 +1161,41 @@ ${
       stop();
       input.value = '';
       if (secondaryInput) secondaryInput.value = '';
+      output.value = '';
       if (t.id === 'json') {
         const indentEl = $('#opt-indent');
         const sortKeysEl = $('#opt-sortKeys');
         if (indentEl) indentEl.value = '2';
         if (sortKeysEl) sortKeysEl.checked = false;
+      } else if (isEncodingTool(t.id)) {
+        for (const opt of encodingOptions(t.id)) {
+          const el = $(`#opt-${opt.id}`);
+          if (!el) continue;
+          if (opt.type === 'checkbox') el.checked = Boolean(opt.default);
+          else el.value = opt.default;
+        }
       }
       input.dispatchEvent(new Event('input'));
-      clearJsonResult('Defaults restored.');
+      updateLineNumbers(output, outLines);
+      updateStats('', outCount);
+      clearWorkspaceResult('Defaults restored.');
+    };
+  }
+
+  const swapButton = $('#swap');
+  if (swapButton) {
+    swapButton.onclick = () => {
+      stop();
+      const previousInput = input.value;
+      input.value = output.value;
+      output.value = previousInput;
+      updateLineNumbers(input, inLines);
+      updateStats(input.value, inCount);
+      updateCursorPos(input, inCursor);
+      updateLineNumbers(output, outLines);
+      updateStats(output.value, outCount);
+      updateCursorPos(output, outCursor);
+      status('Input and output swapped. Run the tool again.', 'idle');
     };
   }
 
@@ -1131,26 +1293,33 @@ ${
     btn.onclick = () => {
       stop();
       const action = btn.dataset.action;
-      const opInfo = getOpInfo(t.id, action);
+      const engineAction = isJsonTool(t.id)
+        ? JSON_ACTION_MAP[action] || action
+        : isEncodingTool(t.id)
+          ? encodingAction(t.id, action)
+          : action;
+      const opInfo = getOpInfo(t.id, engineAction);
       status('Processing locally…', 'processing', opInfo.type, opInfo);
 
-      if (isJsonTool(t.id)) {
+      if (usesStaleProtection) {
         try {
           checkInputLimits(input.value);
           if (secondaryInput) checkInputLimits(secondaryInput.value);
         } catch (error) {
-          status(`Error: ${error.message}`, 'error', opInfo.type, opInfo);
+          const message = `Error: ${error.message}`;
+          clearWorkspaceResult(message, 'error', opInfo.type, opInfo);
           return;
         }
       }
 
       const opts = {};
-      if (t.options) {
-        for (const opt of t.options) {
-          const el = $(`#opt-${opt.id}`);
-          if (el) {
-            opts[opt.id] = opt.type === 'checkbox' ? el.checked : el.value;
-          }
+      const optionDefs = isEncodingTool(t.id)
+        ? encodingOptions(t.id)
+        : t.options || [];
+      for (const opt of optionDefs) {
+        const el = $(`#opt-${opt.id}`);
+        if (el) {
+          opts[opt.id] = opt.type === 'checkbox' ? el.checked : el.value;
         }
       }
       const indentEl = $('#opt-indent');
@@ -1189,7 +1358,13 @@ ${
         const { result, error, meta } = e.data;
 
         if (error) {
-          if (isJsonTool(t.id)) clearJsonResult(`Error: ${error}`, 'error');
+          if (usesStaleProtection)
+            clearWorkspaceResult(
+              `Error: ${error}`,
+              'error',
+              opInfo.type,
+              opInfo,
+            );
           else status(`Error: ${error}`, 'error', opInfo.type, opInfo);
         } else {
           output.value = result;
@@ -1231,29 +1406,25 @@ ${
       worker.onerror = (err) => {
         if (currentOp !== operation) return;
         clearTimeout(timeout);
-        status(
-          `Worker Error: ${err.message || 'Execution failed'}`,
-          'error',
-          opInfo.type,
-          opInfo,
-        );
+        const message = `Worker Error: ${err.message || 'Execution failed'}`;
+        if (usesStaleProtection)
+          clearWorkspaceResult(message, 'error', opInfo.type, opInfo);
+        else status(message, 'error', opInfo.type, opInfo);
       };
 
       const timeLimit = t.id === 'regex' ? 2000 : 25000;
       timeout = setTimeout(() => {
         stop();
-        status(
-          'Operation exceeded the safety time limit.',
-          'error',
-          opInfo.type,
-          opInfo,
-        );
+        const message = 'Operation exceeded the safety time limit.';
+        if (usesStaleProtection)
+          clearWorkspaceResult(message, 'error', opInfo.type, opInfo);
+        else status(message, 'error', opInfo.type, opInfo);
       }, timeLimit);
 
       worker.postMessage({
         id: t.id,
         input: input.value,
-        action: isJsonTool(t.id) ? JSON_ACTION_MAP[action] || action : action,
+        action: engineAction,
         options: opts,
         indent: opts.indent || 2,
         secondaryInput: jsonWorkerArg,
