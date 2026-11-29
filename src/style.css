@@ -4258,3 +4258,24 @@ footer {
   margin: 0;
   color: var(--muted);
 }
+
+/* Date & time shared controls */
+.date-time-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  width: 100%;
+  gap: 10px 14px;
+}
+
+.date-time-options label {
+  min-width: 0;
+}
+
+.date-time-options select,
+.date-time-options input[type='date'],
+.date-time-options input[type='time'],
+.date-time-options input[type='text'] {
+  min-width: 0;
+  width: 100%;
+  max-width: 260px;
+}

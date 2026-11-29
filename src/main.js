@@ -391,6 +391,24 @@ const csvYamlOptions = (id) => CSV_YAML_OPTIONS[id] || [];
 const csvYamlAction = (id, action) =>
   CSV_YAML_ACTION_MAP[id]?.[action] || action;
 
+// Date & time tools share the option renderer, state protection and structured
+// result panel. The visible actions match the engine's explicit conversions.
+const DATE_TIME_TOOL_IDS = new Set([
+  'datetime-converter',
+  'date-difference',
+  'timestamp',
+]);
+const DATE_TIME_VISIBLE_ACTIONS = {
+  timestamp: ['To ISO', 'To Unix'],
+};
+const DATE_TIME_STRUCTURED_TOOL_IDS = new Set([
+  'datetime-converter',
+  'date-difference',
+]);
+const isDateTimeTool = (id) => DATE_TIME_TOOL_IDS.has(id);
+const dateTimeVisibleActions = (id, actions) =>
+  DATE_TIME_VISIBLE_ACTIONS[id] || actions;
+
 function structuredValueText(value) {
   if (value === null || value === undefined) return '(none)';
   if (typeof value === 'object') return JSON.stringify(value, null, 2);
@@ -1063,7 +1081,9 @@ function openTool(t) {
         ? ENCODING_VISIBLE_ACTIONS[t.id] || t.actions
         : isCsvYamlTool(t.id)
           ? CSV_YAML_VISIBLE_ACTIONS[t.id] || t.actions
-          : t.actions;
+          : isDateTimeTool(t.id)
+            ? dateTimeVisibleActions(t.id, t.actions)
+            : t.actions;
   const actionButtons = visibleActions
     .map(
       (a) =>
@@ -1114,7 +1134,7 @@ function openTool(t) {
           : t.options || [];
     if (optionDefs.length > 0) {
       optionsHtml =
-        `<div class="toolbar-options">` +
+        `<div class="toolbar-options${isDateTimeTool(t.id) ? ' date-time-options' : ''}">` +
         optionDefs
           .map((opt) => {
             if (opt.type === 'select') {
@@ -1124,13 +1144,16 @@ function openTool(t) {
                     `<option value="${escapeHtml(c)}" ${c === opt.default ? 'selected' : ''}>${escapeHtml(c)}</option>`,
                 )
                 .join('');
-              return `<label class="opt-select-label">${escapeHtml(opt.label)} <select id="opt-${opt.id}">${choices}</select></label>`;
+              return `<label class="opt-select-label" title="${escapeHtml(opt.hint || '')}">${escapeHtml(opt.label)} <select id="opt-${opt.id}">${choices}</select></label>`;
             }
             if (opt.type === 'checkbox') {
               return `<label class="opt-checkbox" title="${escapeHtml(opt.hint || '')}"><input type="checkbox" id="opt-${opt.id}" ${opt.default ? 'checked' : ''}> ${escapeHtml(opt.label)}</label>`;
             }
+            if (opt.type === 'date' || opt.type === 'time') {
+              return `<label class="opt-date-label">${escapeHtml(opt.label)} <input type="${opt.type}" id="opt-${opt.id}" value="${escapeHtml(opt.default || '')}" aria-label="${escapeHtml(opt.label)}"></label>`;
+            }
             if (opt.type === 'text') {
-              return `<label class="opt-text-label">${escapeHtml(opt.label)} <input type="text" id="opt-${opt.id}" value="${escapeHtml(opt.default || '')}" class="opt-input-text"></label>`;
+              return `<label class="opt-text-label" title="${escapeHtml(opt.hint || '')}">${escapeHtml(opt.label)} <input type="text" id="opt-${opt.id}" value="${escapeHtml(opt.default || '')}" class="opt-input-text" aria-label="${escapeHtml(opt.label)}"></label>`;
             }
             return '';
           })
@@ -1221,10 +1244,11 @@ ${
   ${optionsHtml}
   <div class="toolbar-secondary">
     <button id="example" class="ghost" title="Load sample input for this tool">Example</button>
+    ${isDateTimeTool(t.id) && t.id !== 'date-difference' ? '<button id="now" class="ghost" title="Load current UTC time">Now</button>' : ''}
     <label class="ghost file" title="Upload local file"><span class="btn-icon">${icons.upload}</span> Import<input id="file" type="file" hidden></label>
     <button id="clear" class="ghost" title="Clear inputs and outputs"><span class="btn-icon">${icons.clear}</span> Clear</button>
     ${isEncodingTool(t.id) ? '<button id="swap" class="ghost" title="Swap input and output values">⇄ Swap</button>' : t.id === 'number-base' ? '<button id="swap" class="ghost" title="Swap source and destination bases">⇄ Swap Bases</button>' : ''}
-    ${isJsonTool(t.id) || isEncodingTool(t.id) || isNetworkingTool(t.id) || isConversionTool(t.id) || isCsvYamlTool(t.id) ? '<button id="reset" class="ghost" title="Restore default options and clear results">Reset</button>' : ''}
+    ${isJsonTool(t.id) || isEncodingTool(t.id) || isNetworkingTool(t.id) || isConversionTool(t.id) || isCsvYamlTool(t.id) || isDateTimeTool(t.id) ? '<button id="reset" class="ghost" title="Restore default options and clear results">Reset</button>' : ''}
   </div>
 </div>`
 }
@@ -1249,7 +1273,7 @@ ${
     </div>
     <div class="editor-drop-zone">
       <div class="line-numbers" id="in-lines">1</div>
-      <textarea id="input" aria-label="Tool input" spellcheck="false" placeholder="Enter input data here or click 'Example' above…"></textarea>
+      <textarea id="input" aria-label="Tool input" spellcheck="false" placeholder="${t.id === 'date-difference' ? 'Optional raw JSON with start/end, or two ISO dates…' : "Enter input data here or click 'Example' above…"}"></textarea>
     </div>
     ${secondaryHtml}
     <div class="editor-foot">
@@ -1322,7 +1346,8 @@ ${
     isEncodingTool(t.id) ||
     isNetworkingTool(t.id) ||
     isConversionTool(t.id) ||
-    isCsvYamlTool(t.id);
+    isCsvYamlTool(t.id) ||
+    isDateTimeTool(t.id);
 
   function clearWorkspaceResult(
     message = 'Ready.',
@@ -1342,6 +1367,26 @@ ${
   }
 
   function applyJsonDocument(value) {
+    if (t.id === 'date-difference' && value.trim()) {
+      try {
+        const parsed = JSON.parse(value);
+        if (
+          parsed &&
+          typeof parsed === 'object' &&
+          'start' in parsed &&
+          'end' in parsed
+        ) {
+          const startEl = $('#opt-start');
+          const endEl = $('#opt-end');
+          if (startEl) startEl.value = String(parsed.start ?? '');
+          if (endEl) endEl.value = String(parsed.end ?? '');
+          clearWorkspaceResult('Input changed. Run the tool again.', 'idle');
+          return;
+        }
+      } catch {
+        // Fall through to the literal input value.
+      }
+    }
     const pairKeys = {
       'json-diff': ['original', 'modified'],
       'json-schema': ['data', 'schema'],
@@ -1504,6 +1549,15 @@ ${
     stop();
     input.value = '';
     if (secondaryInput) secondaryInput.value = '';
+    if (isDateTimeTool(t.id)) {
+      document
+        .querySelectorAll(
+          '.toolbar-options input[type="date"], .toolbar-options input[type="time"]',
+        )
+        .forEach((control) => {
+          control.value = '';
+        });
+    }
     output.value = '';
     interactiveContainer.innerHTML = '';
     interactiveContainer.style.display = 'none';
@@ -1513,6 +1567,30 @@ ${
     updateStats('', outCount);
     status('Ready.', 'idle');
   };
+
+  const nowButton = $('#now');
+  if (nowButton) {
+    nowButton.onclick = () => {
+      stop();
+      const unitId =
+        t.id === 'datetime-converter' ? 'timestampUnit' : 'inputUnit';
+      const unit = $(`#opt-${unitId}`)?.value || 'Auto';
+      const nowMs = Date.now();
+      input.value =
+        unit === 'Milliseconds'
+          ? String(nowMs)
+          : unit === 'Microseconds'
+            ? String(BigInt(nowMs) * 1000n)
+            : unit === 'Nanoseconds'
+              ? String(BigInt(nowMs) * 1_000_000n)
+              : String(Math.floor(nowMs / 1000));
+      input.dispatchEvent(new Event('input'));
+      updateLineNumbers(input, inLines);
+      updateStats(input.value, inCount);
+      updateCursorPos(input, inCursor);
+      status('Current UTC time loaded. Run the tool again.', 'idle');
+    };
+  }
 
   const resetButton = $('#reset');
   if (resetButton) {
@@ -1530,7 +1608,8 @@ ${
         isEncodingTool(t.id) ||
         isNetworkingTool(t.id) ||
         isConversionTool(t.id) ||
-        isCsvYamlTool(t.id)
+        isCsvYamlTool(t.id) ||
+        isDateTimeTool(t.id)
       ) {
         const defaults = isEncodingTool(t.id)
           ? encodingOptions(t.id)
@@ -1629,7 +1708,9 @@ ${
       t.id === 'multi-hash' ||
       t.id === 'jwt-decoder' ||
       t.id === 'password-strength' ||
-      t.id === 'aes-encrypt'
+      t.id === 'aes-encrypt' ||
+      t.id === 'datetime-converter' ||
+      t.id === 'date-difference'
     ) {
       ext = 'json';
       mime = 'application/json';
@@ -1804,7 +1885,8 @@ ${
             interactiveContainer.style.display = 'block';
           } else if (
             (isNetworkingTool(t.id) && hasNetworkingSummary(t.id)) ||
-            (isConversionTool(t.id) && hasConversionSummary(t.id))
+            (isConversionTool(t.id) && hasConversionSummary(t.id)) ||
+            (isDateTimeTool(t.id) && DATE_TIME_STRUCTURED_TOOL_IDS.has(t.id))
           ) {
             const hasSummary = renderStructuredSummary(
               interactiveContainer,

@@ -1889,7 +1889,30 @@ test('Tool 94: Date & Time Converter (ISO 8601, Unix timestamps, global timezone
   );
   assert.ok(customRes.timezones['Europe/Berlin']);
 
+  const isoOf = (input, options = {}) =>
+    JSON.parse(run('datetime-converter', input, 'Convert Date', options))
+      .iso8601;
+  assert.equal(isoOf('0'), '1970-01-01T00:00:00.000Z');
+  assert.equal(isoOf('1'), '1970-01-01T00:00:01.000Z');
+  assert.equal(isoOf('-1'), '1969-12-31T23:59:59.000Z');
+  assert.equal(isoOf('1704067200'), '2024-01-01T00:00:00.000Z');
+  assert.equal(isoOf('2147483647'), '2038-01-19T03:14:07.000Z');
+  assert.equal(isoOf('2147483648'), '2038-01-19T03:14:08.000Z');
+  assert.equal(
+    isoOf('1000000', { timestampUnit: 'Microseconds' }),
+    '1970-01-01T00:00:01.000Z',
+  );
+  assert.equal(
+    isoOf('1000000000', { timestampUnit: 'Nanoseconds' }),
+    '1970-01-01T00:00:01.000Z',
+  );
+  assert.throws(() =>
+    run('datetime-converter', '0', 'Convert Date', {
+      customTz: 'Mars/Olympus',
+    }),
+  );
   assert.throws(() => run('datetime-converter', 'not-a-valid-date-xyz'));
+  assert.throws(() => run('datetime-converter', '   '));
 });
 
 test('Tool 95: Date Difference Calculator (elapsed duration, calendar, weekdays)', () => {

@@ -1,0 +1,298 @@
+/**
+ * Date & Time Workspace Browser Tests
+ *
+ * Each test drives the built application in a real browser and compares the
+ * visible results with hand-written, independently known date and timestamp
+ * fixtures. No Date & Time engine is imported.
+ */
+
+import { before, test } from 'node:test';
+import { readFile } from 'node:fs/promises';
+import { expect } from '@playwright/test';
+import {
+  openWorkspace,
+  startWorkspaceBrowser,
+  verifyWorkspaceLayouts,
+} from './browser.mjs';
+
+const browserName = process.env.DEVFORGE_TEST_BROWSER || 'chromium';
+let session;
+
+before(async (t) => {
+  session = await startWorkspaceBrowser(t, browserName, {
+    origin: process.env.DEVFORGE_WORKSPACE_ORIGIN,
+  });
+});
+
+async function setOptions(page, options = {}) {
+  for (const [id, value] of Object.entries(options)) {
+    const control = page.locator(`#opt-${id}`);
+    expect(await control.count(), `option #opt-${id}`).toBe(1);
+    const type = await control.getAttribute('type');
+    if (type === null) await control.selectOption(String(value));
+    else await control.fill(String(value));
+  }
+}
+
+async function runTool(page, action, { input, options = {} } = {}) {
+  if (input !== undefined) await page.locator('#input').fill(input);
+  await setOptions(page, options);
+  await page.locator(`button.run[data-action="${action}"]`).click();
+  await expect(page.locator('#status')).toContainText('Completed', {
+    timeout: 15000,
+  });
+  const output = await page.locator('#output').inputValue();
+  expect(output, 'output must not contain placeholder values').not.toMatch(
+    /\bundefined\b|\bNaN\b|Invalid Date|\[object Object\]/,
+  );
+  return output;
+}
+
+async function expectFailure(page, action, { input = '', options = {} } = {}) {
+  await page.locator('#input').fill(input);
+  await setOptions(page, options);
+  await page.locator(`button.run[data-action="${action}"]`).click();
+  await expect(page.locator('#status')).toContainText('Error:', {
+    timeout: 15000,
+  });
+  await expect(page.locator('#output')).toHaveValue('');
+  await expect(page.locator('#interactive-container')).toBeHidden();
+}
+
+async function expectClipboard(context, page, expected) {
+  if (browserName !== 'chromium') return;
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.locator('#copy').click();
+  await expect(page.locator('#status')).toContainText('Copied to clipboard');
+  const normalize = (value) => value.replace(/\r\n/g, '\n');
+  expect(
+    normalize(await page.evaluate(() => navigator.clipboard.readText())),
+  ).toBe(normalize(expected));
+}
+
+async function expectDownload(page, filename, expected) {
+  const pending = page.waitForEvent('download');
+  await page.locator('#download').click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toBe(filename);
+  const normalize = (value) => value.replace(/\r\n/g, '\n');
+  expect(normalize(await readFile(await download.path(), 'utf8'))).toBe(
+    normalize(expected),
+  );
+}
+
+function watchRequests(page) {
+  const requests = [];
+  page.on('request', (request) => requests.push(request.url()));
+  return requests;
+}
+
+async function expectLocalOnly(page, requests) {
+  const resources = await page.evaluate(() =>
+    performance
+      .getEntriesByType('resource')
+      .map((entry) => entry.name)
+      .filter((url) => !url.startsWith(location.origin)),
+  );
+  const external = [...requests, ...resources].filter(
+    (url) => !url.startsWith(session.origin) && !url.startsWith('data:'),
+  );
+  expect(external).toEqual([]);
+}
+
+async function expectStaleAndReset(page, defaults) {
+  await setOptions(page, defaults);
+  await page.locator('#input').fill('stale input');
+  await expect(page.locator('#status')).toContainText(
+    'Input changed. Run the tool again.',
+  );
+  await expect(page.locator('#output')).toHaveValue('');
+
+  await page.locator('#clear').click();
+  await expect(page.locator('#input')).toHaveValue('');
+  await expect(page.locator('#output')).toHaveValue('');
+
+  await page.locator('#reset').click();
+  for (const [id, value] of Object.entries(defaults)) {
+    await expect(page.locator(`#opt-${id}`)).toHaveValue(String(value));
+  }
+  await expect(page.locator('#output')).toHaveValue('');
+  await expect(page.locator('#status')).toContainText('Defaults restored.');
+}
+
+test('Date & Time Converter maps epoch units, timezones and DST correctly', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'datetime-converter',
+    { timezoneId: 'UTC' },
+  );
+  const requests = watchRequests(page);
+
+  await expect(page.locator('#opt-timestampUnit')).toHaveValue('Auto');
+  await expect(page.locator('#opt-customTz')).toHaveValue('');
+  await expect(
+    page.locator('button.run[data-action="Convert Date"]'),
+  ).toHaveCount(1);
+  await expect(page.locator('#now')).toHaveCount(1);
+  await expect(page.locator('#reset')).toHaveCount(1);
+
+  await page.locator('#opt-timestampUnit').selectOption('Seconds');
+  await expect(page.locator('#status')).toContainText(
+    'Options changed. Run the tool again.',
+  );
+  await expect(page.locator('#output')).toHaveValue('');
+  await expectStaleAndReset(page, { timestampUnit: 'Auto', customTz: '' });
+
+  const epochOutput = await runTool(page, 'Convert Date', {
+    input: '0',
+    options: { timestampUnit: 'Seconds', customTz: '' },
+  });
+  const epoch = JSON.parse(epochOutput);
+  expect(epoch.iso8601).toBe('1970-01-01T00:00:00.000Z');
+  expect(epoch.unixTimestampSeconds).toBe(0);
+  expect(epoch.unixTimestampMilliseconds).toBe(0);
+  expect(epoch.utcFormatted).toBe('Thu, 01 Jan 1970 00:00:00 GMT');
+  expect(
+    await runTool(page, 'Convert Date', {
+      input: '0',
+      options: { timestampUnit: 'Seconds', customTz: '' },
+    }),
+  ).toBe(epochOutput);
+
+  const oneSecond = JSON.parse(
+    await runTool(page, 'Convert Date', { input: '1' }),
+  );
+  expect(oneSecond.iso8601).toBe('1970-01-01T00:00:01.000Z');
+  expect(oneSecond.unixTimestampMilliseconds).toBe(1000);
+  const beforeEpoch = JSON.parse(
+    await runTool(page, 'Convert Date', { input: '-1' }),
+  );
+  expect(beforeEpoch.iso8601).toBe('1969-12-31T23:59:59.000Z');
+  expect(beforeEpoch.unixTimestampSeconds).toBe(-1);
+  expect(beforeEpoch.unixTimestampMilliseconds).toBe(-1000);
+
+  const modern = JSON.parse(
+    await runTool(page, 'Convert Date', { input: '1704067200' }),
+  );
+  expect(modern.iso8601).toBe('2024-01-01T00:00:00.000Z');
+  expect(modern.unixTimestampSeconds).toBe(1704067200);
+  expect(modern.unixTimestampMilliseconds).toBe(1704067200000);
+
+  const year2038 = JSON.parse(
+    await runTool(page, 'Convert Date', { input: '2147483647' }),
+  );
+  expect(year2038.iso8601).toBe('2038-01-19T03:14:07.000Z');
+  const after2038 = JSON.parse(
+    await runTool(page, 'Convert Date', { input: '2147483648' }),
+  );
+  expect(after2038.iso8601).toBe('2038-01-19T03:14:08.000Z');
+
+  const zones = JSON.parse(
+    await runTool(page, 'Convert Date', {
+      input: '2024-01-01T00:00:00Z',
+      options: { customTz: 'Asia/Kathmandu' },
+    }),
+  );
+  expect(zones.timezones['UTC']).toContain('January 1, 2024');
+  expect(zones.timezones['UTC']).toContain('12:00:00');
+  expect(zones.timezones['Asia/Kolkata']).toContain('5:30:00');
+  expect(zones.timezones['Asia/Kathmandu']).toContain('5:45:00');
+  expect(zones.timezones['Asia/Tokyo']).toContain('9:00:00');
+  expect(zones.timezones['America/New_York']).toContain('December 31, 2023');
+  expect(zones.timezones['America/New_York']).toContain('7:00:00');
+  expect(zones.timezones['America/Los_Angeles']).toContain('4:00:00');
+
+  const summer = JSON.parse(
+    await runTool(page, 'Convert Date', { input: '2024-07-01T00:00:00Z' }),
+  );
+  expect(summer.timezones['America/New_York']).toContain('June 30, 2024');
+  expect(summer.timezones['America/New_York']).toContain('8:00:00');
+  expect(summer.timezones['America/Los_Angeles']).toContain('5:00:00');
+
+  const springBefore = JSON.parse(
+    await runTool(page, 'Convert Date', {
+      input: '2024-03-10T06:59:00Z',
+    }),
+  );
+  const springAfter = JSON.parse(
+    await runTool(page, 'Convert Date', {
+      input: '2024-03-10T07:00:00Z',
+    }),
+  );
+  expect(springBefore.timezones['America/New_York']).toContain('1:59:00');
+  expect(springAfter.timezones['America/New_York']).toContain('3:00:00');
+
+  const autumnFirst = JSON.parse(
+    await runTool(page, 'Convert Date', {
+      input: '2024-11-03T05:30:00Z',
+    }),
+  );
+  const autumnSecond = JSON.parse(
+    await runTool(page, 'Convert Date', {
+      input: '2024-11-03T06:30:00Z',
+    }),
+  );
+  expect(autumnFirst.timezones['America/New_York']).toContain('1:30:00');
+  expect(autumnSecond.timezones['America/New_York']).toContain('1:30:00');
+  expect(autumnFirst.timezones['America/New_York']).not.toBe(
+    autumnSecond.timezones['America/New_York'],
+  );
+
+  expect(
+    JSON.parse(
+      await runTool(page, 'Convert Date', {
+        input: '1000000',
+        options: { timestampUnit: 'Microseconds' },
+      }),
+    ).iso8601,
+  ).toBe('1970-01-01T00:00:01.000Z');
+  expect(
+    JSON.parse(
+      await runTool(page, 'Convert Date', {
+        input: '1000000000',
+        options: { timestampUnit: 'Nanoseconds' },
+      }),
+    ).iso8601,
+  ).toBe('1970-01-01T00:00:01.000Z');
+
+  await expectFailure(page, 'Convert Date', { input: '' });
+  await expectFailure(page, 'Convert Date', { input: 'not-a-date' });
+  await expectFailure(page, 'Convert Date', {
+    input: '0',
+    options: { customTz: 'Mars/Olympus' },
+  });
+
+  await setOptions(page, { timestampUnit: 'Auto', customTz: '' });
+  await page.clock.install({ time: new Date('2024-01-01T00:00:00.000Z') });
+  await page.clock.setFixedTime(new Date('2024-01-01T00:00:00.000Z'));
+  await page.locator('#now').click();
+  await expect(page.locator('#input')).toHaveValue('1704067200');
+  await expect(page.locator('#status')).toContainText(
+    'Current UTC time loaded.',
+  );
+  expect(
+    JSON.parse(await runTool(page, 'Convert Date', { input: '1704067200' }))
+      .iso8601,
+  ).toBe('2024-01-01T00:00:00.000Z');
+
+  await page.locator('#example').click();
+  await expect(page.locator('#input')).toHaveValue('2024-01-01T00:00:00Z');
+  await expect(page.locator('#status')).toContainText(
+    'Input changed. Run the tool again.',
+  );
+  expect(
+    JSON.parse(await runTool(page, 'Convert Date', {})).unixTimestampSeconds,
+  ).toBe(1704067200);
+
+  await runTool(page, 'Convert Date', {
+    input: '0',
+    options: { timestampUnit: 'Seconds', customTz: '' },
+  });
+  await expectClipboard(context, page, epochOutput);
+  await expectDownload(page, 'datetime-converter-export.json', epochOutput);
+  await expectLocalOnly(page, requests);
+  expect(errors).toEqual([]);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await verifyWorkspaceLayouts(page, 'datetime-converter', browserName);
+});

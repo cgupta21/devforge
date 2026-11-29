@@ -161,8 +161,28 @@ export const allToolsMetadata = [
     symbol: '📅🕒',
     desc: 'Convert ISO 8601 dates and Unix timestamps into global IANA time zones using native Intl formatters.',
     actions: ['Convert Date'],
-    example: '2026-11-26T12:00:00Z',
-    options: [],
+    example: '2024-01-01T00:00:00Z',
+    options: [
+      {
+        id: 'timestampUnit',
+        label: 'Timestamp Unit',
+        type: 'select',
+        choices: [
+          'Auto',
+          'Seconds',
+          'Milliseconds',
+          'Microseconds',
+          'Nanoseconds',
+        ],
+        default: 'Auto',
+      },
+      {
+        id: 'customTz',
+        label: 'Custom IANA Timezone',
+        type: 'text',
+        default: '',
+      },
+    ],
   },
   {
     id: 'date-difference',
