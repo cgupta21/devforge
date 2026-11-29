@@ -14,10 +14,13 @@ import {
   createDecipheriv,
   createHash,
   createHmac,
+  createPrivateKey,
+  createPublicKey,
   generateKeyPairSync,
   pbkdf2Sync,
   sign,
   verify,
+  webcrypto,
 } from 'node:crypto';
 
 import { hashTool } from '../src/tools/legacy/hash.js';
@@ -38,20 +41,16 @@ import { rsaSignatureTool } from '../src/tools/security/rsa-signature.js';
 
 const base64url = (value) => Buffer.from(value).toString('base64url');
 
-function buildJwt(header, payload, secretOrKey, { hash, saltLength } = {}) {
+function buildJwt(header, payload, privateKey, { hash, saltLength }) {
   const signingInput = `${base64url(JSON.stringify(header))}.${base64url(
     JSON.stringify(payload),
   )}`;
-  const signature = hash
-    ? sign(hash, Buffer.from(signingInput), {
-        key: secretOrKey,
-        padding: constants.RSA_PKCS1_PSS_PADDING,
-        saltLength,
-      })
-    : createHmac(hash === undefined ? 'sha256' : 'sha256', secretOrKey)
-        .update(signingInput)
-        .digest();
-  return `${signingInput}.${Buffer.from(signature).toString('base64url')}`;
+  const signature = sign(hash, Buffer.from(signingInput), {
+    key: privateKey,
+    padding: constants.RSA_PKCS1_PSS_PADDING,
+    saltLength,
+  });
+  return `${signingInput}.${signature.toString('base64url')}`;
 }
 
 function buildHmacJwt(header, payload, secret, digest = 'sha256') {
@@ -382,7 +381,7 @@ test('JWT Verifier matches independent HS256/384/512 and RSA-PSS signatures', as
       digest,
     );
     const result = JSON.parse(
-      await jwtVerifierTool.run(token, 'Verify JWT', {
+      await jwtVerifierTool.run(token, 'Verify Token', {
         secretOrPublicKey: secret,
         algorithm: alg,
         expectedIssuer: 'issuer-a',
@@ -404,7 +403,7 @@ test('JWT Verifier matches independent HS256/384/512 and RSA-PSS signatures', as
     JSON.stringify({ sub: 'attacker' }),
   )}.${signature}`;
   const tamperedResult = JSON.parse(
-    await jwtVerifierTool.run(tampered, 'Verify JWT', {
+    await jwtVerifierTool.run(tampered, 'Verify Token', {
       secretOrPublicKey: secret,
       algorithm: 'HS256',
     }),
@@ -417,14 +416,14 @@ test('JWT Verifier matches independent HS256/384/512 and RSA-PSS signatures', as
       `${base64url(JSON.stringify({ alg: 'none' }))}.${base64url(
         JSON.stringify({ sub: 'user_1' }),
       )}.`,
-      'Verify JWT',
+      'Verify Token',
       { secretOrPublicKey: secret },
     ),
     /Unsecured algorithm "none" is rejected/i,
   );
 
   await assert.rejects(
-    jwtVerifierTool.run(validToken, 'Verify JWT', {
+    jwtVerifierTool.run(validToken, 'Verify Token', {
       secretOrPublicKey: secret,
       algorithm: 'HS512',
     }),
@@ -437,7 +436,7 @@ test('JWT Verifier matches independent HS256/384/512 and RSA-PSS signatures', as
     secret,
   );
   const expiredResult = JSON.parse(
-    await jwtVerifierTool.run(expiredToken, 'Verify JWT', {
+    await jwtVerifierTool.run(expiredToken, 'Verify Token', {
       secretOrPublicKey: secret,
       algorithm: 'HS256',
     }),
@@ -447,7 +446,7 @@ test('JWT Verifier matches independent HS256/384/512 and RSA-PSS signatures', as
   assert.match(expiredResult.status, /EXPIRED/i);
 
   const issuerMismatch = JSON.parse(
-    await jwtVerifierTool.run(validToken, 'Verify JWT', {
+    await jwtVerifierTool.run(validToken, 'Verify Token', {
       secretOrPublicKey: secret,
       algorithm: 'HS256',
       expectedIssuer: 'someone-else',
@@ -473,7 +472,7 @@ test('JWT Verifier matches independent HS256/384/512 and RSA-PSS signatures', as
       { hash, saltLength },
     );
     const result = JSON.parse(
-      await jwtVerifierTool.run(token, 'Verify JWT', {
+      await jwtVerifierTool.run(token, 'Verify Token', {
         publicKey,
         keyFormat: 'pem',
         algorithm: alg,
@@ -600,23 +599,29 @@ test('AES-256-GCM decrypts an independently produced envelope', async () => {
 
 test('Password Strength analysis is deterministic and matches its documented arithmetic', () => {
   const strong = analyzePasswordStrength('C0rr3ct-H0rs3-B@tt3ry-St@pl3!');
-  assert.ok(strong.score >= 3);
-  assert.ok(strong.entropyBits > 60);
-  assert.equal(strong.characterSets.uppercase, true);
-  assert.equal(strong.characterSets.lowercase, true);
-  assert.equal(strong.characterSets.numbers, true);
-  assert.equal(strong.characterSets.symbols, true);
+  assert.equal(strong.length, 29);
+  assert.equal(strong.poolSize, 94);
+  assert.equal(strong.entropyBits, 190);
+  assert.equal(strong.score, 4);
+  assert.deepEqual(strong.characterSets, {
+    lowercase: true,
+    uppercase: true,
+    numbers: true,
+    symbols: true,
+  });
 
   const weak = analyzePasswordStrength('password123');
-  assert.ok(weak.score <= 2);
-  assert.ok(weak.patternsDetected.length > 0);
-  assert.match(weak.patternsDetected.join(' '), /dictionary|Sequential/i);
+  assert.equal(weak.length, 11);
+  assert.equal(weak.poolSize, 36);
+  assert.equal(weak.entropyBits, 57);
+  assert.equal(weak.score, 1);
+  assert.equal(weak.patternsDetected.length, 1);
+  assert.match(weak.patternsDetected.join(' '), /dictionary/i);
 
   const sample = analyzePasswordStrength('Abcdef123!');
-  assert.equal(
-    sample.entropyBits,
-    Math.round(sample.length * Math.log2(sample.poolSize)),
-  );
+  assert.equal(sample.length, 10);
+  assert.equal(sample.poolSize, 94);
+  assert.equal(sample.entropyBits, 66);
   assert.deepEqual(
     analyzePasswordStrength('Abcdef123!'),
     analyzePasswordStrength('Abcdef123!'),
@@ -639,11 +644,21 @@ test('RSA key generation supports every documented key size', async () => {
     const privatePem = result.match(
       /-----BEGIN PRIVATE KEY-----[\s\S]*?-----END PRIVATE KEY-----/,
     )[0];
-    const publicKey = generateKeyPairSync ? null : null;
-    assert.ok(publicKey === null);
     assert.match(publicPem, /^-----BEGIN PUBLIC KEY-----/);
     assert.match(privatePem, /^-----BEGIN PRIVATE KEY-----/);
-    const imported = await crypto.subtle.importKey(
+    const nodePublicKey = createPublicKey(publicPem);
+    const nodePrivateKey = createPrivateKey(privatePem);
+    assert.equal(nodePublicKey.asymmetricKeyType, 'rsa');
+    assert.equal(nodePrivateKey.asymmetricKeyType, 'rsa');
+    assert.equal(
+      nodePublicKey.asymmetricKeyDetails.modulusLength,
+      modulusLength,
+    );
+    assert.equal(
+      nodePrivateKey.asymmetricKeyDetails.modulusLength,
+      modulusLength,
+    );
+    const imported = await webcrypto.subtle.importKey(
       'spki',
       Buffer.from(
         publicPem.replace(

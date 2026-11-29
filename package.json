@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build && node scripts/generate-seo.js",
     "preview": "vite preview",
-    "test": "node --test src/tools.test.js",
+    "test": "node --test src/tools.test.js tests/security-vectors.test.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
