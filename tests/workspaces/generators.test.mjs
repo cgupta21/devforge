@@ -43,6 +43,107 @@ async function decodeQr(page, source) {
   };
 }
 
+async function verifyLayouts(page, id) {
+  const switchTheme = page.getByRole('button', { name: 'Switch theme' });
+  const directory = process.env.DEVFORGE_SCREENSHOTS;
+  for (const theme of ['dark', 'light']) {
+    if (theme === 'light') await switchTheme.click();
+    for (const width of process.env.DEVFORGE_EXPANDED ? layouts : [375, 1440]) {
+      await expectWorkspaceToFit(page, width);
+      if (
+        directory &&
+        browserName === 'chromium' &&
+        (theme === 'dark' ? width === 1440 : width === 375)
+      ) {
+        await mkdir(directory, { recursive: true });
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.screenshot({
+          path: resolve(directory, [id, theme, width].join('-') + '.png'),
+          fullPage: true,
+        });
+      }
+    }
+  }
+}
+
+test('lorem-ipsum honors each unit, format and quantity through the result actions', async (test) => {
+  const { page, context, errors } = await openWorkspace(
+    test,
+    session,
+    'lorem-ipsum',
+  );
+  const workspace = page.locator('#interactive-container');
+  const type = workspace.getByLabel('Generation Type');
+  const format = workspace.getByLabel('Output Format');
+  const count = workspace.getByRole('spinbutton', { name: /Quantity/ });
+  const output = workspace.locator('.gen-text-preview');
+  const status = workspace.getByRole('status');
+  const button = (name) => workspace.getByRole('button', { name, exact: true });
+  await button('Generate Text').click();
+  const paragraphs = (await output.textContent()).split('\n\n');
+  expect(paragraphs).toHaveLength(3);
+  expect(paragraphs.every((p) => (p.match(/\./g) || []).length === 4)).toBe(
+    true,
+  );
+
+  await type.selectOption('Words');
+  await count.fill('4');
+  await button('Regenerate').click();
+  await expect(output).toHaveText('lorem ipsum dolor sit');
+  await format.selectOption('HTML');
+  await button('Generate Text').click();
+  await expect(output).toHaveText('<p>lorem ipsum dolor sit</p>');
+  await expect(status).toContainText('4 words');
+  const download = page.waitForEvent('download');
+  await button('Download').click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('devforge-lorem-ipsum.html');
+  expect(await readFile(await file.path(), 'utf8')).toBe(
+    '<p>lorem ipsum dolor sit</p>',
+  );
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await button('Copy All').click();
+    await expect(status).toHaveText('Copied all to clipboard.');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      '<p>lorem ipsum dolor sit</p>',
+    );
+  }
+
+  await type.selectOption('Sentences');
+  await format.selectOption('Markdown');
+  await count.fill('2');
+  await button('Generate Text').click();
+  expect((await output.textContent()).match(/[A-Z][^.]*\./g)).toHaveLength(2);
+  await type.selectOption('Words');
+  await count.fill('500');
+  await button('Generate Text').click();
+  expect((await output.textContent()).split(' ')).toHaveLength(500);
+  for (const invalid of ['', '0', '1.5', '501']) {
+    await count.fill(invalid);
+    await button('Generate Text').click();
+    await expect(status).toContainText('integer between 1 and 500');
+    await expect(button('Copy All')).toBeDisabled();
+  }
+  await button('Reset Defaults').click();
+  await expect(type).toHaveValue('Paragraphs');
+  await expect(format).toHaveValue('Plain Text');
+  await expect(count).toHaveValue('3');
+  await expect(output).toHaveCount(0);
+  await format.selectOption('HTML');
+  await count.fill('2');
+  await button('Generate Text').click();
+  expect((await output.textContent()).match(/<p>[^<]+<\/p>/g)).toHaveLength(2);
+  await verifyLayouts(page, 'lorem-ipsum');
+  await button('Clear').click();
+  await expect(output).toHaveCount(0);
+  await page.getByRole('link', { name: /Tool directory/ }).click();
+  await expect(workspace).toBeHidden();
+  await page.goto(session.origin + '/#lorem-ipsum');
+  await expect(count).toHaveValue('3');
+  expect(errors).toEqual([]);
+});
+
 function qrControls(page) {
   const workspace = page.locator('#interactive-container');
   return {

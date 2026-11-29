@@ -129,45 +129,34 @@ export const loremIpsumTool = {
     },
   ],
   run: (input, action = 'Generate Text', options = {}) => {
-    let count = Number(options.count || 3);
+    let count = Number(options.count ?? 3);
     if (input && Number.isInteger(Number(input.trim()))) {
       count = Number(input.trim());
     }
-    if (count < 1 || count > 500) {
+    if (!Number.isInteger(count) || count < 1 || count > 500) {
       throw new Error('Count must be an integer between 1 and 500.');
     }
 
     const unit = options.unit || 'Paragraphs';
     const format = options.format || 'Plain Text';
 
-    let items = [];
-
+    const items = [];
     if (unit === 'Words') {
       const words = [];
       for (let i = 0; i < count; i++) {
         words.push(LOREM_WORDS[i % LOREM_WORDS.length]);
       }
-      return words.join(' ');
-    }
-
-    if (unit === 'Sentences') {
-      for (let i = 0; i < count; i++) {
-        items.push(generateSentence());
-      }
-      return items.join(' ');
-    }
-
-    // Paragraphs
-    for (let i = 0; i < count; i++) {
-      items.push(generateParagraph(4));
+      items.push(words.join(' '));
+    } else if (unit === 'Sentences') {
+      items.push(
+        Array.from({ length: count }, () => generateSentence()).join(' '),
+      );
+    } else {
+      for (let i = 0; i < count; i++) items.push(generateParagraph(4));
     }
 
     if (format === 'HTML') {
       return items.map((p) => `<p>${p}</p>`).join('\n\n');
-    }
-
-    if (format === 'Markdown') {
-      return items.map((p) => `${p}`).join('\n\n');
     }
 
     return items.join('\n\n');

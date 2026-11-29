@@ -3155,7 +3155,7 @@ footer {
 
 .qr-field input,
 .qr-field textarea,
-.token-workspace .qr-field select,
+:is(.token-workspace, .lorem-workspace) .qr-field select,
 .visual-control select {
   min-height: 44px;
   padding: 10px 12px;
@@ -3168,7 +3168,7 @@ footer {
 
 .light .qr-field input,
 .light .qr-field textarea,
-.light .token-workspace .qr-field select,
+.light :is(.token-workspace, .lorem-workspace) .qr-field select,
 .light .visual-control select {
   border-color: #cbd5e1;
   background: #ffffff;
@@ -3177,7 +3177,7 @@ footer {
 
 .qr-field input:focus-visible,
 .qr-field textarea:focus-visible,
-.token-workspace .qr-field select:focus-visible,
+:is(.token-workspace, .lorem-workspace) .qr-field select:focus-visible,
 .visual-control select:focus-visible {
   outline: 2px solid var(--accent, #d12f2f);
   outline-offset: 2px;
@@ -3409,7 +3409,8 @@ footer {
     .password-workspace,
     .token-workspace,
     .nanoid-workspace,
-    .number-workspace
+    .number-workspace,
+    .lorem-workspace
   )
   :is(
     .visual-preview-col,
@@ -3427,7 +3428,8 @@ footer {
     .password-workspace,
     .token-workspace,
     .nanoid-workspace,
-    .number-workspace
+    .number-workspace,
+    .lorem-workspace
   )
   .qr-status.is-success {
   color: #17653a;
@@ -3439,7 +3441,8 @@ footer {
     .password-workspace,
     .token-workspace,
     .nanoid-workspace,
-    .number-workspace
+    .number-workspace,
+    .lorem-workspace
   )
   .qr-status.is-error {
   color: var(--red);

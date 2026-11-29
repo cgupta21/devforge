@@ -548,6 +548,7 @@ function openTool(t) {
     'token',
     'nanoid',
     'secure-random',
+    'lorem-ipsum',
   ].includes(t.id);
 
   const actionButtons = t.actions
@@ -820,7 +821,6 @@ ${
   });
 
   const customVisualGenerators = [
-    'lorem-ipsum',
     'uuid',
     'css-gradient',
     'box-shadow',

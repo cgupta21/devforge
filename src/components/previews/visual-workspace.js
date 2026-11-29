@@ -4426,6 +4426,7 @@ export function mountVisualTool(
 
     let runFn = () => {};
     let resetFn = () => {};
+    let exportResult = () => dlTxt(currentText, 'devforge-' + tool.id + '.txt');
 
     const markListStale = () => {
       if (!currentText) return;
@@ -4635,6 +4636,7 @@ export function mountVisualTool(
         statusEl.textContent = 'Ready';
       };
     } else if (tool.id === 'lorem-ipsum') {
+      wrapper.classList.add('lorem-workspace');
       genBtn.textContent = 'Generate Text';
       dlBtn.hidden = false;
       dlBtn.textContent = 'Download';
@@ -4651,9 +4653,10 @@ export function mountVisualTool(
           ],
         },
       );
-      const qtyF = makeField('li-qty', 'Quantity (1–50)', 'number', 3, {
+      const qtyF = makeField('li-qty', 'Quantity (1–500)', 'number', 3, {
         min: 1,
-        max: 50,
+        max: 500,
+        step: 1,
       });
       const fmtF = makeField(
         'li-fmt',
@@ -4669,19 +4672,40 @@ export function mountVisualTool(
         },
       );
       controlsCol.append(typeF.wrap, qtyF.wrap, fmtF.wrap, btnRow);
+      typeF.inp.onchange = markListStale;
+      qtyF.inp.oninput = markListStale;
+      fmtF.inp.onchange = markListStale;
+      exportResult = () => {
+        if (fmtF.inp.value === 'HTML') {
+          dlTxt(
+            currentText,
+            'devforge-lorem-ipsum.html',
+            'text/html;charset=utf-8',
+          );
+        } else if (fmtF.inp.value === 'Markdown') {
+          dlTxt(
+            currentText,
+            'devforge-lorem-ipsum.md',
+            'text/markdown;charset=utf-8',
+          );
+        } else {
+          dlTxt(currentText, 'devforge-lorem-ipsum.txt');
+        }
+      };
 
-      runFn = async () => {
+      runFn = () => {
         updateMachineState(document, 'processing', 'generation');
         try {
-          const out = await loremIpsumTool.run('', 'Generate', {
-            type: typeF.inp.value,
+          const out = loremIpsumTool.run('', 'Generate Text', {
+            unit: typeF.inp.value,
             count: Number(qtyF.inp.value),
             format: fmtF.inp.value,
           });
           renderOutput([out], out);
-          const words = out.trim().split(/\s+/).filter(Boolean).length;
+          const text = out.replace(/<\/?p>/g, '');
+          const words = text.trim().split(/\s+/).length;
           statusEl.className = 'qr-status is-success';
-          statusEl.textContent = `✔ Generated ${words} words (${out.length} chars)`;
+          statusEl.textContent = `✔ Generated ${words} words (${text.length} chars)`;
           updateMachineState(document, 'completed', 'generation');
         } catch (err) {
           statusEl.className = 'qr-status is-error';
@@ -4744,7 +4768,7 @@ export function mountVisualTool(
 
     dlBtn.onclick = () => {
       if (!currentText) return;
-      dlTxt(currentText, `devforge-${tool.id}.txt`);
+      exportResult();
     };
 
     visBtn.onclick = () => {
