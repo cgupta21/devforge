@@ -266,6 +266,21 @@ test('Tool 14: XML to JSON (valid, attribute preservation, DTD rejection)', () =
   assert.throws(() => run('xml-to-json', ''));
 });
 
+test('Data Conversion repair: XML to JSON validates tags and preserves leading zeros', () => {
+  const parsed = JSON.parse(
+    run(
+      'xml-to-json',
+      '<root><code>007</code><big>9007199254740995</big><num>-12.5</num><zero>0</zero><attr code="008">x</attr></root>',
+    ),
+  );
+  assert.equal(parsed.root.code, '007');
+  assert.equal(parsed.root.big, '9007199254740995');
+  assert.equal(parsed.root.num, -12.5);
+  assert.equal(parsed.root.zero, 0);
+  assert.equal(parsed.root.attr['@_code'], '008');
+  assert.throws(() => run('xml-to-json', '<root><unclosed></root>'));
+});
+
 test('Tool 15: Number Base Converter (BigInt bases 2-36, negatives, invalid)', () => {
   const decInput = '9007199254740995'; // Exceeds Number.MAX_SAFE_INTEGER
   const res = JSON.parse(

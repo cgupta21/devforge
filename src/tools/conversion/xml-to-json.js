@@ -4,7 +4,7 @@
  * and clear mapping rules.
  */
 
-import { XMLParser } from 'fast-xml-parser';
+import { XMLParser, XMLValidator } from 'fast-xml-parser';
 
 export const xmlToJsonTool = {
   id: 'xml-to-json',
@@ -41,12 +41,26 @@ export const xmlToJsonTool = {
       );
     }
 
+    // fast-xml-parser is deliberately permissive; validate explicitly so
+    // mismatched tags cannot be reported as a successful conversion.
+    const validation = XMLValidator.validate(input);
+    if (validation !== true) {
+      throw new Error(
+        `XML Parsing Error: ${validation.err.msg} (line ${validation.err.line}, column ${validation.err.col})`,
+      );
+    }
+
     const parser = new XMLParser({
       ignoreAttributes: options.preserveAttributes === false,
       attributeNamePrefix: '@_',
       textNodeName: '#text',
       parseTagValue: true,
       parseAttributeValue: true,
+      numberParseOptions: {
+        hex: true,
+        leadingZeros: false,
+        eNotation: true,
+      },
       trimValues: true,
       processEntities: false, // Disallow resolving external entities
     });

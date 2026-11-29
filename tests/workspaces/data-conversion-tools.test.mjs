@@ -824,3 +824,218 @@ test('JSON to XML emits one well-formed root with escaping and safe element name
   await expectLocalOnly(page, requests);
   expect(errors).toEqual([]);
 });
+
+test('XML to JSON preserves attributes and strings while rejecting unsafe XML', async (t) => {
+  const { page, context, errors } = await openWorkspace(
+    t,
+    session,
+    'xml-to-json',
+  );
+  const requests = watchRequests(page);
+
+  const basicInput =
+    '<?xml version="1.0"?><catalog><item id="1"><name>DevForge</name><active>true</active></item><item id="2"><name>Anvil</name><active>false</active></item></catalog>';
+  const finalParsed = `{
+  "?xml": {
+    "@_version": 1
+  },
+  "catalog": {
+    "item": [
+      {
+        "name": "DevForge",
+        "active": true,
+        "@_id": 1
+      },
+      {
+        "name": "Anvil",
+        "active": false,
+        "@_id": 2
+      }
+    ]
+  }
+}`;
+  expect(
+    await runTool(page, 'Convert to JSON', basicInput, {
+      preserveAttributes: true,
+      indent: '2',
+    }),
+  ).toBe(finalParsed);
+
+  expect(
+    await runTool(
+      page,
+      'Convert to JSON',
+      '<root><a>1</a><b>Zoë 🚀</b></root>',
+      {
+        preserveAttributes: true,
+        indent: 'Compact',
+      },
+    ),
+  ).toBe('{"root":{"a":1,"b":"Zoë 🚀"}}');
+  expect(
+    await runTool(
+      page,
+      'Convert to JSON',
+      '<root><a><b>one</b><b>two</b></a></root>',
+      { preserveAttributes: true, indent: '4' },
+    ),
+  ).toBe(`{
+    "root": {
+        "a": {
+            "b": [
+                "one",
+                "two"
+            ]
+        }
+    }
+}`);
+  expect(
+    await runTool(
+      page,
+      'Convert to JSON',
+      '<item id="5"><name>Hammer</name></item>',
+      { preserveAttributes: false, indent: '2' },
+    ),
+  ).toBe(`{
+  "item": {
+    "name": "Hammer"
+  }
+}`);
+  await setOptions(page, { preserveAttributes: true, indent: '2' });
+
+  expect(
+    await runTool(
+      page,
+      'Convert to JSON',
+      '<root><empty/><blank></blank><space>   </space><zero>0</zero></root>',
+      { preserveAttributes: true, indent: '2' },
+    ),
+  ).toBe(`{
+  "root": {
+    "empty": "",
+    "blank": "",
+    "space": "",
+    "zero": 0
+  }
+}`);
+  // Entity processing stays disabled, so even predefined entities are literal.
+  expect(
+    await runTool(
+      page,
+      'Convert to JSON',
+      '<root>One &amp; Two &lt;tag&gt; &quot;q&quot; &apos;s&apos;</root>',
+      { preserveAttributes: true, indent: '2' },
+    ),
+  ).toBe(`{
+  "root": "One &amp; Two &lt;tag&gt; &quot;q&quot; &apos;s&apos;"
+}`);
+  expect(
+    await runTool(
+      page,
+      'Convert to JSON',
+      '<root><code>007</code><big>9007199254740995</big><num>-12.5</num><zero>0</zero><attr code="008">x</attr></root>',
+      { preserveAttributes: true, indent: '2' },
+    ),
+  ).toBe(`{
+  "root": {
+    "code": "007",
+    "big": "9007199254740995",
+    "num": -12.5,
+    "zero": 0,
+    "attr": {
+      "#text": "x",
+      "@_code": "008"
+    }
+  }
+}`);
+  expect(
+    await runTool(
+      page,
+      'Convert to JSON',
+      '<root>before<child>inside</child>after</root>',
+      { preserveAttributes: true, indent: '2' },
+    ),
+  ).toBe(`{
+  "root": {
+    "child": "inside",
+    "#text": "beforeafter"
+  }
+}`);
+
+  expect(
+    await runTool(page, 'Convert to JSON', '<test>&xxe;</test>', {
+      preserveAttributes: true,
+      indent: '2',
+    }),
+  ).toBe(`{
+  "test": "&xxe;"
+}`);
+  expect(
+    await page.evaluate(() =>
+      Object.prototype.hasOwnProperty.call(Object.prototype, 'polluted'),
+    ),
+  ).toBe(false);
+  await expectFailure(
+    page,
+    'Convert to JSON',
+    '<!DOCTYPE test [ <!ENTITY xxe "fail"> ]><test>&xxe;</test>',
+    { preserveAttributes: true, indent: '2' },
+  );
+  await expectFailure(
+    page,
+    'Convert to JSON',
+    '<root><!ENTITY x "y"/></root>',
+    {
+      preserveAttributes: true,
+      indent: '2',
+    },
+  );
+  await expectFailure(
+    page,
+    'Convert to JSON',
+    '<root><__proto__>x</__proto__></root>',
+    {
+      preserveAttributes: true,
+      indent: '2',
+    },
+  );
+  await expectFailure(
+    page,
+    'Convert to JSON',
+    '<root><constructor>x</constructor></root>',
+    {
+      preserveAttributes: true,
+      indent: '2',
+    },
+  );
+  await expectFailure(page, 'Convert to JSON', '<root><unclosed></root>', {
+    preserveAttributes: true,
+    indent: '2',
+  });
+  await expectFailure(page, 'Convert to JSON', '   ', {
+    preserveAttributes: true,
+    indent: '2',
+  });
+  await setOptions(page, { preserveAttributes: true, indent: '2' });
+
+  expect(
+    await runTool(page, 'Convert to JSON', basicInput, {
+      preserveAttributes: true,
+      indent: '2',
+    }),
+  ).toBe(finalParsed);
+  await expect(page.locator('.net-summary-item')).toHaveCount(2);
+  await expectClipboard(context, page, finalParsed);
+  await expectDownload(page, 'xml-to-json-export.json', finalParsed);
+  await verifyCommonWorkspace(page, 'xml-to-json', {
+    action: 'Convert to JSON',
+    input: basicInput,
+    options: { preserveAttributes: true, indent: '2' },
+    defaults: { preserveAttributes: true, indent: '2' },
+    alternateOptions: { preserveAttributes: false },
+    expected: finalParsed,
+    filename: 'xml-to-json-export.json',
+  });
+  await expectLocalOnly(page, requests);
+  expect(errors).toEqual([]);
+});
