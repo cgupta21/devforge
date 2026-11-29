@@ -3404,7 +3404,13 @@ footer {
 }
 
 .light
-  :is(.qr-workspace, .password-workspace, .token-workspace, .nanoid-workspace)
+  :is(
+    .qr-workspace,
+    .password-workspace,
+    .token-workspace,
+    .nanoid-workspace,
+    .number-workspace
+  )
   :is(
     .visual-preview-col,
     .qr-svg-source,
@@ -3416,13 +3422,25 @@ footer {
 }
 
 .light
-  :is(.qr-workspace, .password-workspace, .token-workspace, .nanoid-workspace)
+  :is(
+    .qr-workspace,
+    .password-workspace,
+    .token-workspace,
+    .nanoid-workspace,
+    .number-workspace
+  )
   .qr-status.is-success {
   color: #17653a;
 }
 
 .light
-  :is(.qr-workspace, .password-workspace, .token-workspace, .nanoid-workspace)
+  :is(
+    .qr-workspace,
+    .password-workspace,
+    .token-workspace,
+    .nanoid-workspace,
+    .number-workspace
+  )
   .qr-status.is-error {
   color: var(--red);
 }
@@ -3551,11 +3569,11 @@ footer {
 }
 
 /* Phase 13.4 Generator List Workspaces */
-:is(.token-workspace, .nanoid-workspace) [hidden] {
+:is(.token-workspace, .nanoid-workspace, .number-workspace) [hidden] {
   display: none;
 }
 
-:is(.token-workspace, .nanoid-workspace) .gen-item-copy {
+:is(.token-workspace, .nanoid-workspace, .number-workspace) .gen-item-copy {
   min-height: 38px;
   padding: 8px 12px;
   border: 1px solid var(--line);

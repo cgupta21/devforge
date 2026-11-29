@@ -4582,23 +4582,37 @@ export function mountVisualTool(
         statusEl.textContent = 'Ready';
       };
     } else if (tool.id === 'secure-random') {
+      wrapper.classList.add('number-workspace');
       genBtn.textContent = 'Generate Numbers';
       dlBtn.hidden = false;
-      const minF = makeField('sr-min', 'Minimum Integer', 'number', 1);
-      const maxF = makeField('sr-max', 'Maximum Integer', 'number', 100);
-      const qtyF = makeField('sr-qty', 'Quantity (1–100)', 'number', 5, {
-        min: 1,
-        max: 100,
+      const minF = makeField('sr-min', 'Minimum Integer', 'text', 1, {
+        spellcheck: 'false',
       });
-      controlsCol.append(minF.wrap, maxF.wrap, qtyF.wrap, btnRow);
+      const maxF = makeField('sr-max', 'Maximum Integer', 'text', 100, {
+        spellcheck: 'false',
+      });
+      const qtyF = makeField('sr-qty', 'Quantity (1–1000)', 'number', 5, {
+        min: 1,
+        max: 1000,
+        step: 1,
+      });
+      const uniqueLabel = document.createElement('label');
+      uniqueLabel.className = 'pw-check-item';
+      const unique = document.createElement('input');
+      unique.type = 'checkbox';
+      uniqueLabel.append(unique, 'Unique results');
+      controlsCol.append(minF.wrap, maxF.wrap, qtyF.wrap, uniqueLabel, btnRow);
+      for (const field of [minF, maxF, qtyF]) field.inp.oninput = markListStale;
+      unique.onchange = markListStale;
 
-      runFn = async () => {
+      runFn = () => {
         updateMachineState(document, 'processing', 'generation');
         try {
-          const out = await secureRandomTool.run('', 'Generate', {
+          const out = secureRandomTool.run('', 'Generate Numbers', {
             min: minF.inp.value,
             max: maxF.inp.value,
             count: Number(qtyF.inp.value),
+            unique: unique.checked,
           });
           const items = out.split('\n').filter(Boolean);
           renderOutput(items, out);
@@ -4615,6 +4629,7 @@ export function mountVisualTool(
         minF.inp.value = '1';
         maxF.inp.value = '100';
         qtyF.inp.value = '5';
+        unique.checked = false;
         renderOutput([], '');
         statusEl.className = 'qr-status';
         statusEl.textContent = 'Ready';

@@ -862,3 +862,116 @@ test('nanoid applies the visible alphabet, length and quantity', async (test) =>
   await expect(rows).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test('secure-random verifies exact integer bounds and samples without replacement', async (test) => {
+  const { page, context, errors } = await openWorkspace(
+    test,
+    session,
+    'secure-random',
+  );
+  const workspace = page.locator('#interactive-container');
+  const button = (name) => workspace.getByRole('button', { name, exact: true });
+  const min = workspace.getByLabel('Minimum Integer');
+  const max = workspace.getByLabel('Maximum Integer');
+  const count = workspace.getByRole('spinbutton', { name: /Quantity/ });
+  const unique = workspace.getByRole('checkbox', { name: 'Unique results' });
+  const rows = workspace.locator('.gen-item-code');
+  const status = workspace.getByRole('status');
+  await button('Generate Numbers').click();
+  await expect(rows).toHaveCount(5);
+  expect(
+    (await rows.allTextContents()).every(
+      (item) => /^\d+$/.test(item) && Number(item) >= 1 && Number(item) <= 100,
+    ),
+  ).toBe(true);
+  await min.fill('9007199254740993000');
+  await max.fill('9007199254740993002');
+  await count.fill('3');
+  await unique.check({ timeout: 2000 });
+  await button('Regenerate').click();
+  expect((await rows.allTextContents()).sort()).toEqual([
+    '9007199254740993000',
+    '9007199254740993001',
+    '9007199254740993002',
+  ]);
+  const expected = (await rows.allTextContents()).join('\n');
+  const download = page.waitForEvent('download');
+  await button('Download TXT').click();
+  expect(await readFile(await (await download).path(), 'utf8')).toBe(expected);
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await button('Copy All').click();
+    await expect(status).toHaveText('Copied all to clipboard.');
+    expect(
+      (await page.evaluate(() => navigator.clipboard.readText())).replaceAll(
+        '\r\n',
+        '\n',
+      ),
+    ).toBe(expected);
+  }
+  await count.fill('4');
+  await button('Generate Numbers').click();
+  await expect(status).toContainText('Impossible unique request');
+  await expect(button('Copy All')).toBeDisabled();
+  await min.fill('');
+  await button('Generate Numbers').click();
+  await expect(status).toContainText(
+    'Min and Max values must be valid integer strings',
+  );
+  await min.fill('-3');
+  await max.fill('-3');
+  await unique.uncheck();
+  await count.fill('1000');
+  await button('Generate Numbers').click();
+  await expect(rows).toHaveCount(1000);
+  expect((await rows.allTextContents()).every((item) => item === '-3')).toBe(
+    true,
+  );
+  await button('Reset Defaults').click();
+  await expect(rows).toHaveCount(0);
+  await expect(count).toHaveValue('5');
+  await expect(min).toHaveValue('1');
+  await expect(max).toHaveValue('100');
+  await expect(unique).not.toBeChecked();
+  await min.fill('-200');
+  await max.fill('-198');
+  await count.fill('3');
+  await unique.check();
+  await button('Generate Numbers').click();
+  expect((await rows.allTextContents()).sort()).toEqual([
+    '-198',
+    '-199',
+    '-200',
+  ]);
+  for (const theme of ['dark', 'light']) {
+    if (theme === 'light')
+      await page.getByRole('button', { name: 'Switch theme' }).click();
+    for (const width of layouts) {
+      await expectWorkspaceToFit(page, width);
+      const directory = process.env.DEVFORGE_SCREENSHOTS;
+      if (
+        directory &&
+        browserName === 'chromium' &&
+        [375, 1440].includes(width)
+      ) {
+        await mkdir(directory, { recursive: true });
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.screenshot({
+          path: resolve(
+            directory,
+            'secure-random-' + theme + '-' + width + '.png',
+          ),
+          fullPage: true,
+        });
+      }
+    }
+  }
+  await button('Clear').click();
+  await expect(rows).toHaveCount(0);
+  await page.getByRole('link', { name: /Tool directory/ }).click();
+  await expect(workspace).toBeHidden();
+  await page.goto(session.origin + '/#secure-random');
+  await expect(min).toHaveValue('1');
+  await expect(rows).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

@@ -43,22 +43,28 @@ This report is in progress. The existing route suite opened all 100 registered t
 ### NanoID evidence
 
 - The visible alphabet and size now reach the generation engine. The browser suite verified defaults, minimum and maximum sizes, 100 results, Unicode code-point length, duplicate alphabet characters, validation and recovery, TXT download contents, both themes at seven widths, reset, clear and both route styles.
-- The latest NanoID and Token suite passed three tests in Chromium, Firefox and WebKit with exit 0 in each browser. Chromium also verified NanoID clipboard contents. The full Generator suite had 20 passing tests at the Token checkpoint.
+- The latest NanoID and Token suite passed three tests in Chromium, Firefox and WebKit with exit 0 in each browser. Chromium also verified NanoID clipboard contents. The full suite for the four verified Generators passed 21 Chromium checks (exit 0) at the NanoID checkpoint.
 - Updated source files for NanoID are src/main.js, src/style.css, src/components/previews/visual-workspace.js and src/tools/generators/nanoid.js. Regression checks are in tests/workspaces/generators.test.mjs.
 - There are 16 screenshots in screenshots/workspace-redesign. The NanoID filenames use nanoid-dark or nanoid-light and 375 or 1440.
 
+### Secure Random evidence
+
+- Targeted browser tests passed in Chromium 159, Firefox 159 and WebKit 27.2 with exit 0 in each. The suite tests exact large-integer and negative bounds, unique full-range sampling, impossible and empty inputs, 1,000 results, reset, clear, navigation and TXT contents. Chromium also checks batch clipboard contents.
+- Both themes fit seven widths. Four screenshots show a non-default negative range at 375 and 1440 px in both themes, bringing the ignored screenshot inventory to 20.
+- Secure Random changes include src/main.js, src/style.css, src/components/previews/visual-workspace.js, src/tools/generators/secure-random.js and tests/workspaces/generators.test.mjs.
+
 ### Latest build and validation
 
-| Check                                                         | Result                                                               | Exit |
-| ------------------------------------------------------------- | -------------------------------------------------------------------- | ---- |
-| git diff --check                                              | Clean                                                                | 0    |
-| npm run format:check                                          | All matched files passed                                             | 0    |
-| npm test                                                      | 104 passed                                                           | 0    |
-| npm audit                                                     | 0 reported vulnerabilities after retry with advisory registry access | 0    |
-| npm run build                                                 | 107 canonical pages generated                                        | 0    |
-| node test-all-100-routes.mjs                                  | 100 routes passed, plus representative execution and offline checks  | 0    |
-| node test-browser-smoke.mjs                                   | 16 checks passed                                                     | 0    |
-| CSS interaction suites and remaining dedicated browser suites | PENDING                                                              | —    |
+| Check                                                         | Result                                                                                       | Exit |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ---- |
+| git diff --check                                              | Clean                                                                                        | 0    |
+| npm run format:check                                          | All matched files passed                                                                     | 0    |
+| npm test                                                      | 104 passed                                                                                   | 0    |
+| npm audit                                                     | 0 reported vulnerabilities after retry with advisory registry access                         | 0    |
+| npm run build                                                 | 107 canonical pages generated                                                                | 0    |
+| node test-all-100-routes.mjs                                  | 100 routes passed at the NanoID checkpoint, plus representative execution and offline checks | 0    |
+| node test-browser-smoke.mjs                                   | 16 checks passed                                                                             | 0    |
+| CSS interaction suites and remaining dedicated browser suites | PENDING                                                                                      | —    |
 
 ## Checkpoints and preview
 
@@ -66,8 +72,9 @@ This report is in progress. The existing route suite opened all 100 registered t
 - QR ba7cf5867f7de12eedf8c7d4d91cf4e828494a0c.
 - Password bd4b5d67a9dcc4c3eefaf15c43f26508b15741ce.
 - Token ac31b180c8a0e34982861649912b092fc83b61ba.
+- NanoID 28a58d7dfd1e66f9832b6c645e2143014d6cdc4b.
 - Feature branch feature/workspace-redesign. Both main and origin/main point to 5cd92a880a64f8e911dd3b2fffde78e2f084100c.
-- Local preview http://127.0.0.1:4175/. Resume with Secure Random Number Generator.
+- Local preview http://127.0.0.1:4175/. Resume with Lorem Ipsum Generator.
 
 ## Per-tool results
 
@@ -77,7 +84,7 @@ This report is in progress. The existing route suite opened all 100 registered t
 | Password Generator             | password              | Generators      | FUNCTIONALLY VERIFIED   | FUNCTIONALLY VERIFIED   | Chromium, Firefox, WebKit | Character classes, exclusions, regeneration, masking, batch, reset and clear verified. Chromium clipboard readback passed. Both themes fit seven widths.                                                 |
 | Random Token Generator         | token                 | Generators      | FUNCTIONALLY VERIFIED   | FUNCTIONALLY VERIFIED   | Chromium, Firefox, WebKit | Hex, Base64 and Base64URL independently checked at preset and custom lengths. Both themes fit seven widths. Chromium verified individual and batch clipboard contents.                                   |
 | NanoID Generator               | nanoid                | Generators      | FUNCTIONALLY VERIFIED   | FUNCTIONALLY VERIFIED   | Chromium, Firefox, WebKit | Size, quantity, custom alphabet, Unicode and TXT export checked. Chromium verified both clipboard actions. Both themes fit seven widths.                                                                 |
-| Secure Random Number Generator | secure-random         | Generators      | PENDING                 | PENDING                 | —                         | Pending source review and browser coverage                                                                                                                                                               |
+| Secure Random Number Generator | secure-random         | Generators      | FUNCTIONALLY VERIFIED   | FUNCTIONALLY VERIFIED   | Chromium, Firefox, WebKit | Exact large and negative bounds, unique results, validation, reset, clear and TXT bytes verified. Chromium clipboard readback passed. Both themes fit seven widths.                                      |
 | Lorem Ipsum Generator          | lorem-ipsum           | Generators      | PENDING                 | PENDING                 | —                         | Pending source review and browser coverage                                                                                                                                                               |
 | UUID Generator                 | uuid                  | Generators      | PENDING                 | PENDING                 | —                         | Pending source review and browser coverage                                                                                                                                                               |
 | CSS Gradient Generator         | css-gradient          | CSS             | PENDING                 | PENDING                 | —                         | Pending source review and browser coverage                                                                                                                                                               |
