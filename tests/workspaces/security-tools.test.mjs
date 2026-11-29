@@ -37,6 +37,14 @@ before(async (test) => {
 
 const base64url = (input) => Buffer.from(input).toString('base64url');
 
+function buildHmacJwt(header, payload, secret, digest = 'sha256') {
+  const signingInput = `${base64url(JSON.stringify(header))}.${base64url(
+    JSON.stringify(payload),
+  )}`;
+  const signature = createHmac(digest, secret).update(signingInput).digest();
+  return `${signingInput}.${base64url(signature)}`;
+}
+
 async function expectClipboard(context, page, expected) {
   if (browserName !== 'chromium') return;
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -345,5 +353,183 @@ test('hmac-verifier accepts independent signatures and rejects tampering', async
   expect(await output.inputValue()).toBe('');
 
   await verifyWorkspaceLayouts(page, 'hmac-verifier', browserName);
+  expect(errors).toEqual([]);
+});
+
+test('jwt-decoder displays independent claims and never claims verification', async (t) => {
+  const { page, errors } = await openWorkspace(t, session, 'jwt-decoder');
+  const token = page.locator('#jd-token');
+  const output = page.locator('#jd-output');
+  const badge = page.locator('#jd-badge');
+  const status = page.locator('#jd-status');
+  const header = { alg: 'HS256', typ: 'JWT' };
+  const payload = {
+    sub: 'decoder-user',
+    iss: 'https://issuer.example',
+    aud: 'independent-suite',
+    exp: 2000000000,
+    nbf: 1700000000,
+  };
+  const signed = buildHmacJwt(header, payload, 'decoder-only-secret');
+  const signature = signed.split('.')[2];
+
+  await token.fill(signed);
+  await page.locator('#jd-run').click();
+  await expect(badge).toHaveText('DECODED — NOT VERIFIED');
+  await expect(status).toContainText('NOT been verified');
+  const result = JSON.parse(await output.inputValue());
+  expect(result.header).toEqual(header);
+  expect(result.payload).toEqual(payload);
+  expect(result.claims.issuer).toBe(payload.iss);
+  expect(result.claims.subject).toBe(payload.sub);
+  expect(result.claims.audience).toBe(payload.aud);
+  expect(result.claims.expirationTime.unix).toBe(payload.exp);
+  expect(result.signature.base64Url).toBe(signature);
+  expect(result.signature.length).toBe(signature.length);
+  expect(result.unverifiedDisclaimer).toMatch(/does NOT verify/i);
+  expect(result.valid).toBeUndefined();
+  expect(result.verified).toBeUndefined();
+
+  await token.fill('only.two');
+  await page.locator('#jd-run').click();
+  await expect(status).toContainText('Error: Malformed JWT');
+  expect(await output.inputValue()).toBe('');
+
+  await page.locator('#jd-clear').click();
+  expect(await token.inputValue()).toBe('');
+  await page.locator('#jd-reset').click();
+  expect(await token.inputValue()).not.toBe('');
+  expect(await output.inputValue()).toBe('');
+  await expect(badge).toBeHidden();
+
+  await verifyWorkspaceLayouts(page, 'jwt-decoder', browserName);
+  expect(errors).toEqual([]);
+});
+
+test('jwt-verifier enforces signatures, claims, expiry and algorithm policy', async (t) => {
+  const { page, errors } = await openWorkspace(t, session, 'jwt-verifier');
+  const token = page.locator('#jv-token');
+  const key = page.locator('#jv-key');
+  const keyFormat = page.locator('#jv-key-format');
+  const algorithm = page.locator('#jv-algorithm');
+  const issuer = page.locator('#jv-issuer');
+  const output = page.locator('#jv-output');
+  const badge = page.locator('#jv-badge');
+  const status = page.locator('#jv-status');
+  const secret = 'browser-verification-secret';
+  const futureExp = Math.floor(Date.now() / 1000) + 3600;
+
+  await page.locator('#jv-run').click();
+  await expect(badge).toHaveText('VERIFIED');
+  let result = JSON.parse(await output.inputValue());
+  expect(result.valid).toBe(true);
+  expect(result.signatureValid).toBe(true);
+  expect(result.algorithm).toBe('HS256');
+  expect(result.status).toMatch(/AUTHENTIC/);
+
+  await token.fill(
+    buildHmacJwt(
+      { alg: 'HS256', typ: 'JWT' },
+      {
+        sub: 'verifier-user',
+        iss: 'https://issuer.example',
+        aud: 'browser-suite',
+        exp: futureExp,
+      },
+      secret,
+    ),
+  );
+  await key.fill(secret);
+  await algorithm.selectOption('HS256');
+  await issuer.fill('https://issuer.example');
+  await page.locator('#jv-audience').fill('browser-suite');
+  await page.locator('#jv-run').click();
+  await expect(badge).toHaveText('VERIFIED');
+  result = JSON.parse(await output.inputValue());
+  expect(result.valid).toBe(true);
+  expect(result.claimsValidation.issuerMatch).toBe(true);
+  expect(result.claimsValidation.audienceMatch).toBe(true);
+  expect(result.claimsValidation.expired).toBe(false);
+
+  await key.fill('wrong-secret');
+  await page.locator('#jv-run').click();
+  await expect(badge).toHaveText('SIGNATURE INVALID');
+  result = JSON.parse(await output.inputValue());
+  expect(result.signatureValid).toBe(false);
+  expect(result.valid).toBe(false);
+  expect(result.status).toMatch(/FORGED \/ INVALID/);
+
+  await key.fill(secret);
+  await token.fill(
+    buildHmacJwt(
+      { alg: 'HS256', typ: 'JWT' },
+      { sub: 'expired-user', exp: Math.floor(Date.now() / 1000) - 3600 },
+      secret,
+    ),
+  );
+  await page.locator('#jv-run').click();
+  await expect(badge).toHaveText('EXPIRED');
+  result = JSON.parse(await output.inputValue());
+  expect(result.signatureValid).toBe(true);
+  expect(result.valid).toBe(false);
+  expect(result.claimsValidation.expired).toBe(true);
+  await expect(status).toContainText('Verification failed: EXPIRED');
+
+  await token.fill(
+    buildHmacJwt(
+      { alg: 'HS256', typ: 'JWT' },
+      { sub: 'claims-user', iss: 'https://actual.example', exp: futureExp },
+      secret,
+    ),
+  );
+  await page.locator('#jv-run').click();
+  await expect(status).toContainText('Verification failed: CLAIMS MISMATCH');
+  result = JSON.parse(await output.inputValue());
+  expect(result.signatureValid).toBe(true);
+  expect(result.valid).toBe(false);
+  expect(result.status).toMatch(/CLAIMS MISMATCH/);
+
+  await algorithm.selectOption('RS256');
+  await page.locator('#jv-run').click();
+  await expect(status).toContainText('Error: Algorithm Mismatch');
+  expect(await output.inputValue()).toBe('');
+
+  await algorithm.selectOption('Auto-detect');
+  await token.fill(
+    `${base64url(JSON.stringify({ alg: 'none' }))}.${base64url(
+      JSON.stringify({ sub: 'unsigned' }),
+    )}.`,
+  );
+  await page.locator('#jv-run').click();
+  await expect(status).toContainText(
+    'Error: Unsecured algorithm "none" is rejected',
+  );
+  expect(await output.inputValue()).toBe('');
+
+  await keyFormat.selectOption('Hex');
+  await token.fill(
+    buildHmacJwt(
+      { alg: 'HS512', typ: 'JWT' },
+      { sub: 'hex-key-user', exp: futureExp },
+      Buffer.from('0b'.repeat(20), 'hex'),
+      'sha512',
+    ),
+  );
+  await key.fill('0b'.repeat(20));
+  await issuer.fill('');
+  await page.locator('#jv-audience').fill('');
+  await algorithm.selectOption('HS512');
+  await page.locator('#jv-run').click();
+  await expect(badge).toHaveText('VERIFIED');
+  result = JSON.parse(await output.inputValue());
+  expect(result.algorithm).toBe('HS512');
+  expect(result.valid).toBe(true);
+
+  await page.locator('#jv-reset').click();
+  expect(await keyFormat.inputValue()).toBe('UTF-8');
+  expect(await algorithm.inputValue()).toBe('Auto-detect');
+  await expect(badge).toBeHidden();
+
+  await verifyWorkspaceLayouts(page, 'jwt-verifier', browserName);
   expect(errors).toEqual([]);
 });
