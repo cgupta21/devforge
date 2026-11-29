@@ -2099,7 +2099,7 @@ ${
         else status(message, 'error', opInfo.type, opInfo);
       };
 
-      const timeLimit = t.id === 'regex' ? 2000 : 25000;
+      const timeLimit = t.id === 'regex' ? 1200 : 25000;
       timeout = setTimeout(() => {
         stop();
         const message = 'Operation exceeded the safety time limit.';

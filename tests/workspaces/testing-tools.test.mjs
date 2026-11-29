@@ -1270,7 +1270,7 @@ test('Regex Tester isolates execution and reports matches, replacements and asse
     JSON.stringify({
       pattern: '(a+)+$',
       flags: '',
-      text: 'a'.repeat(34) + '!',
+      text: 'a'.repeat(52) + '!',
     }),
   );
   await page.locator('button.run[data-action="Test Regex"]').click();
