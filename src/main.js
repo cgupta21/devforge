@@ -835,6 +835,10 @@ ${
     'css-filter',
     'css-unit-converter',
     'css-animation',
+    'color-palette',
+    'contrast-checker',
+    'svg-optimizer',
+    'svg-preview',
   ];
   if (isVisualTool(t.id)) {
     if (customVisualGenerators.includes(t.id) && editorsArea) {

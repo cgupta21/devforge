@@ -47,6 +47,7 @@ import {
   DEFAULT_FILTER_CONFIG,
 } from '../../tools/css/css-filter.js';
 import { mountColorPalette, mountContrastChecker } from './color-workspace.js';
+import { mountSvgOptimizer, mountSvgPreview } from './svg-workspace.js';
 import {
   convertToPx,
   convertPxToAll,
@@ -3664,29 +3665,13 @@ export function mountVisualTool(
     mountContrastChecker(controlsCol, previewCol, tool);
   }
 
-  // 8. SVG Preview
-  else if (tool.id === 'svg-preview') {
-    const previewWrap = document.createElement('div');
-    previewWrap.style.cssText = `width:100%;height:320px;display:flex;align-items:center;justify-content:center;background:var(--panel-alt);border:1px solid var(--line);border-radius:8px;overflow:hidden;`;
-    previewCol.appendChild(previewWrap);
-
-    const updateSvg = () => {
-      try {
-        const sanitized = sanitizeSvgMarkup(inputEl.value || tool.example);
-        previewWrap.innerHTML = sanitized;
-        syncOutput(sanitized);
-      } catch (e) {
-        previewWrap.textContent = `SVG Error: ${e.message}`;
-      }
-    };
-
-    const reBtn = document.createElement('button');
-    reBtn.className = 'primary';
-    reBtn.textContent = 'Refresh SVG Preview';
-    reBtn.onclick = updateSvg;
-    controlsCol.appendChild(reBtn);
-
-    updateSvg();
+  // 8. SVG Optimizer & Preview
+  else if (tool.id === 'svg-optimizer') {
+    wrapper.classList.add('svg-workspace');
+    mountSvgOptimizer(controlsCol, previewCol, tool);
+  } else if (tool.id === 'svg-preview') {
+    wrapper.classList.add('svg-workspace');
+    mountSvgPreview(controlsCol, previewCol, tool);
   }
 
   // ── 9. QR Code Generator ─────────────────────────────────────────

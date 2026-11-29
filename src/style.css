@@ -3197,6 +3197,22 @@ footer {
   color: #17653a;
 }
 
+/* SVG Tools Workspace */
+.svg-workspace .svg-render-container svg {
+  max-width: 100%;
+  max-height: 100%;
+  height: auto;
+  display: block;
+}
+.svg-optimizer-stats span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.light .svg-workspace .svg-render-container {
+  background: #f8fafc;
+}
+
 .animation-workspace .animated-element {
   display: grid;
   place-items: center;
