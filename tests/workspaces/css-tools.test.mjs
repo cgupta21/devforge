@@ -317,3 +317,72 @@ test('css-transform computes and exports 2D and 3D transforms', async (test) => 
   await expect(output).toContainText('transform: perspective(1000px);');
   expect(errors).toEqual([]);
 });
+
+test('css-filter applies and exports the configured filter chain', async (test) => {
+  const { page, context, errors } = await openWorkspace(
+    test,
+    session,
+    'css-filter',
+  );
+  const workspace = page.locator('#interactive-container');
+  const output = workspace.locator('.qr-svg-source code');
+  const field = (name) =>
+    workspace.getByRole('spinbutton', {
+      name: name + ' numeric value',
+      exact: true,
+    });
+  const button = (name) => workspace.getByRole('button', { name, exact: true });
+  await field('Blur').fill('4');
+  await expect(output).toContainText('filter: blur(4px);', { timeout: 2000 });
+  await field('Brightness').fill('125');
+  await field('Grayscale').fill('25');
+  await workspace.getByText('Advanced filters', { exact: true }).click();
+  await field('Hue Rotate').fill('45');
+  await field('Invert').fill('20');
+  await field('Opacity').fill('60');
+  await field('Saturate').fill('150');
+  await field('Sepia').fill('30');
+  await workspace.getByRole('checkbox', { name: 'Drop shadow' }).check();
+  await field('Shadow X').fill('6');
+  const expected =
+    'blur(4px) brightness(125%) grayscale(25%) hue-rotate(45deg) invert(20%) opacity(60%) saturate(150%) sepia(30%) drop-shadow(6px 4px 8px #171717)';
+  const format = workspace.getByLabel('Output Format');
+  await format.selectOption('filter property only');
+  await expect(output).toHaveText('filter: ' + expected + ';');
+  const sample = workspace.locator('.filter-sample');
+  await expect(sample).toHaveCSS(
+    'filter',
+    'blur(4px) brightness(1.25) grayscale(0.25) hue-rotate(45deg) invert(0.2) opacity(0.6) saturate(1.5) sepia(0.3) drop-shadow(rgb(23, 23, 23) 6px 4px 8px)',
+  );
+  await workspace.getByLabel('Local preview image').setInputFiles({
+    name: 'sample.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jWuoAAAAASUVORK5CYII=',
+      'base64',
+    ),
+  });
+  const image = workspace.getByRole('img', { name: 'Local filter preview' });
+  await expect(image).toBeVisible();
+  expect(await image.evaluate((element) => element.naturalWidth)).toBe(1);
+  expect(
+    await image.evaluate((element) => getComputedStyle(element).filter),
+  ).toContain('blur(4px)');
+  await button('Use Sample').click();
+  await expect(sample).toBeVisible();
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await button('Copy CSS').click();
+    await expect(workspace.getByRole('status')).toContainText('Copied CSS');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      'filter: ' + expected + ';',
+    );
+  }
+  await verifyLayouts(page, 'css-filter');
+  await button('Reset Defaults').click();
+  await expect(field('Brightness')).toHaveValue('100');
+  await expect(field('Blur')).toHaveValue('0');
+  await expect(output).toHaveText('.devforge-filtered { filter: none; }');
+  await expect(sample).toHaveCSS('filter', 'none');
+  expect(errors).toEqual([]);
+});

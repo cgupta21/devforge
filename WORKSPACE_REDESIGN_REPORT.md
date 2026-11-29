@@ -74,7 +74,7 @@ This report is in progress. The existing route suite opened all 100 registered t
 - Token ac31b180c8a0e34982861649912b092fc83b61ba.
 - NanoID 28a58d7dfd1e66f9832b6c645e2143014d6cdc4b.
 - Feature branch feature/workspace-redesign. Both main and origin/main point to 5cd92a880a64f8e911dd3b2fffde78e2f084100c.
-- Local preview http://127.0.0.1:4175/. The Generator gate is complete. Next is CSS Filter Generator.
+- Local preview http://127.0.0.1:4175/. The Generator gate is complete. Next is CSS Unit Converter.
 
 ## Generator category gate
 
@@ -100,7 +100,7 @@ Lorem Ipsum checkpoint c393b20e759192921badb805de529ed7bd880e01. UUID checkpoint
 | CSS Grid Generator             | css-grid              | CSS                   | FUNCTIONALLY VERIFIED   | FUNCTIONALLY VERIFIED   | Chromium                  | Existing interaction suite passed (exit 0). Auto-fill, 33-cell custom guides, spans, sizing, alignment, formats, clipboard and reset checked. Screenshots at 375 and 1440 px.                            |
 | Cubic Bézier Editor            | cubic-bezier          | CSS                   | FUNCTIONALLY VERIFIED   | FUNCTIONALLY VERIFIED   | Chromium                  | Existing interaction suite passed (exit 0). Presets and custom easing, drag, playback, reduced motion, exports and clipboard checked. Screenshots at 375 and 1440 px.                                    |
 | CSS Transform Generator        | css-transform         | CSS                   | FUNCTIONALLY VERIFIED   | FUNCTIONALLY VERIFIED   | Chromium                  | 1 targeted test passed (exit 0). Non-default translation and advanced 3D parameters match computed matrix. Formats, copy and reset checked. Screenshots at 375 and 1440 px.                              |
-| CSS Filter Generator           | css-filter            | CSS                   | PENDING                 | PENDING                 | —                         | Pending source review and browser coverage                                                                                                                                                               |
+| CSS Filter Generator           | css-filter            | CSS                   | FUNCTIONALLY VERIFIED   | FUNCTIONALLY VERIFIED   | Chromium                  | 1 targeted test passed (exit 0). Computed filter chain, local image decoding, formats, clipboard and reset checked. Screenshots at 375 and 1440 px.                                                      |
 | CSS Unit Converter             | css-unit-converter    | CSS                   | PENDING                 | PENDING                 | —                         | Pending source review and browser coverage                                                                                                                                                               |
 | CSS Animation Generator        | css-animation         | CSS                   | PENDING                 | PENDING                 | —                         | Pending source review and browser coverage                                                                                                                                                               |
 | Color Converter                | color-converter       | Design                | PENDING                 | PENDING                 | —                         | Pending source review and browser coverage                                                                                                                                                               |

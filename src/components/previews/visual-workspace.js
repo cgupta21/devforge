@@ -42,6 +42,7 @@ import {
 } from '../../tools/css/css-transform.js';
 import {
   buildFilterCss,
+  cssFilterTool,
   DEFAULT_FILTER_CONFIG,
 } from '../../tools/css/css-filter.js';
 import { generatePalette } from '../../tools/color/color-palette.js';
@@ -5308,76 +5309,186 @@ export function mountVisualTool(
       };
       update();
     } else if (tool.id === 'css-filter') {
-      const cfg = { ...DEFAULT_FILTER_CONFIG };
+      wrapper.classList.add('filter-workspace');
+      const cfg = structuredClone(DEFAULT_FILTER_CONFIG);
+      let format = 'Full CSS class';
+      let imageRequest = 0;
+      statusEl.setAttribute('role', 'status');
+      stageEl.innerHTML =
+        '<div class="filter-sample">DEVFORGE</div><img class="filter-image" alt="Local filter preview" hidden>';
+      const sample = stageEl.querySelector('.filter-sample');
+      const image = stageEl.querySelector('img');
       const update = () => {
-        const raw = buildFilterCss(cfg);
-        const css =
-          typeof raw === 'string'
-            ? raw
-            : raw?.css ||
-              (raw?.filter ? `filter: ${raw.filter};` : 'filter: none;');
-        setCss(css);
-        stageEl.innerHTML = `<div style="font-size:32px;font-weight:800;letter-spacing:1px;background:linear-gradient(135deg,#e11d48,#fb7185);-webkit-background-clip:text;color:transparent;text-align:center;${css}">DEVFORGE</div>`;
+        const value = buildFilterCss(cfg);
+        sample.style.filter = image.style.filter = value;
+        setCss(
+          cssFilterTool.run(JSON.stringify(cfg), 'Generate CSS', {
+            outputRule: format,
+          }),
+        );
+        statusEl.className = 'qr-status';
+        statusEl.textContent = 'CSS ready.';
       };
-      controlsCol.append(
-        createSliderControl({
-          id: 'fl-blur',
-          label: 'Blur',
-          min: 0,
-          max: 20,
-          step: 1,
-          value: 0,
-          unit: 'px',
-          onChange: (v) => {
-            cfg.blur = `${v}px`;
-            update();
+
+      const advanced = document.createElement('details');
+      advanced.className = 'pw-advanced';
+      const summary = document.createElement('summary');
+      summary.textContent = 'Advanced filters';
+      advanced.append(summary);
+      const fields = [];
+      const addSlider = (
+        parent,
+        id,
+        label,
+        min,
+        max,
+        value,
+        unit,
+        onChange,
+      ) => {
+        const field = createSliderControl({
+          id,
+          label,
+          min,
+          max,
+          value,
+          unit,
+          onChange,
+        });
+        fields.push([field, value]);
+        parent.append(field);
+      };
+      for (const [id, key, label, min, max, unit, parent] of [
+        ['fl-blur', 'blur', 'Blur', 0, 20, 'px', controlsCol],
+        ['fl-bright', 'brightness', 'Brightness', 0, 200, '%', controlsCol],
+        ['fl-contrast', 'contrast', 'Contrast', 0, 200, '%', controlsCol],
+        ['fl-grayscale', 'grayscale', 'Grayscale', 0, 100, '%', controlsCol],
+        ['fl-hue', 'hueRotate', 'Hue Rotate', -360, 360, 'deg', advanced],
+        ['fl-invert', 'invert', 'Invert', 0, 100, '%', advanced],
+        ['fl-opacity', 'opacity', 'Opacity', 0, 100, '%', advanced],
+        ['fl-saturate', 'saturate', 'Saturate', 0, 200, '%', advanced],
+        ['fl-sepia', 'sepia', 'Sepia', 0, 100, '%', advanced],
+      ]) {
+        addSlider(parent, id, label, min, max, cfg[key], unit, (value) => {
+          cfg[key] = value;
+          update();
+        });
+      }
+
+      const shadow = { x: 4, y: 4, blur: 8, color: '#171717' };
+      const shadowLabel = document.createElement('label');
+      shadowLabel.className = 'pw-check-item';
+      const enableShadow = document.createElement('input');
+      enableShadow.type = 'checkbox';
+      const updateShadow = () => {
+        cfg.dropShadow = enableShadow.checked
+          ? { ...shadow }
+          : { ...DEFAULT_FILTER_CONFIG.dropShadow };
+        update();
+      };
+      enableShadow.onchange = updateShadow;
+      shadowLabel.append(enableShadow, 'Drop shadow');
+      advanced.append(shadowLabel);
+      for (const [key, label, min, max] of [
+        ['x', 'Shadow X', -40, 40],
+        ['y', 'Shadow Y', -40, 40],
+        ['blur', 'Shadow Blur', 0, 40],
+      ]) {
+        addSlider(
+          advanced,
+          'fl-shadow-' + key,
+          label,
+          min,
+          max,
+          shadow[key],
+          'px',
+          (value) => {
+            shadow[key] = value;
+            updateShadow();
           },
-        }),
-        createSliderControl({
-          id: 'fl-bright',
-          label: 'Brightness',
-          min: 0,
-          max: 200,
-          step: 5,
-          value: 100,
-          unit: '%',
-          onChange: (v) => {
-            cfg.brightness = `${v}%`;
-            update();
-          },
-        }),
-        createSliderControl({
-          id: 'fl-contrast',
-          label: 'Contrast',
-          min: 0,
-          max: 200,
-          step: 5,
-          value: 100,
-          unit: '%',
-          onChange: (v) => {
-            cfg.contrast = `${v}%`;
-            update();
-          },
-        }),
-        createSliderControl({
-          id: 'fl-grayscale',
-          label: 'Grayscale',
-          min: 0,
-          max: 100,
-          step: 5,
-          value: 0,
-          unit: '%',
-          onChange: (v) => {
-            cfg.grayscale = `${v}%`;
-            update();
-          },
-        }),
-      );
+        );
+      }
+      const color = createColorControl({
+        id: 'filter-shadow-color',
+        label: 'Shadow Color',
+        value: shadow.color,
+        onChange: (value) => {
+          shadow.color = value;
+          updateShadow();
+        },
+      });
+      advanced.append(color);
+
+      const formatControl = createSelectControl({
+        id: 'filter-format',
+        label: 'Output Format',
+        options: ['Full CSS class', 'filter property only'].map((value) => ({
+          value,
+          label: value,
+        })),
+        value: format,
+        onChange: (value) => {
+          format = value;
+          update();
+        },
+      });
+      const source = document.createElement('div');
+      source.className = 'qr-field';
+      source.innerHTML =
+        '<label for="filter-img">Local preview image</label><input type="file" id="filter-img" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp"><button type="button" class="btn-secondary">Use Sample</button>';
+      const fileInput = source.querySelector('input');
+      const useSample = () => {
+        imageRequest++;
+        image.hidden = true;
+        image.removeAttribute('src');
+        sample.hidden = false;
+        fileInput.value = '';
+      };
+      source.querySelector('button').onclick = useSample;
+      fileInput.onchange = () => {
+        const file = fileInput.files[0];
+        if (!file) return;
+        const request = ++imageRequest;
+        const reader = new FileReader();
+        const showError = () => {
+          if (request !== imageRequest || !container.isConnected) return;
+          statusEl.className = 'qr-status is-error';
+          statusEl.textContent = 'Choose a valid local image.';
+        };
+        if (!/^image\/(?:png|jpeg|webp|gif|avif|bmp)$/.test(file.type)) {
+          showError();
+          return;
+        }
+        reader.onerror = showError;
+        reader.onload = async () => {
+          const candidate = new Image();
+          candidate.src = reader.result;
+          try {
+            await candidate.decode();
+            if (request !== imageRequest || !container.isConnected) return;
+            image.src = reader.result;
+            image.hidden = false;
+            sample.hidden = true;
+          } catch {
+            showError();
+          }
+        };
+        reader.readAsDataURL(file);
+      };
+      controlsCol.append(advanced, formatControl, source);
       resetBtn.onclick = () => {
-        Object.assign(cfg, DEFAULT_FILTER_CONFIG);
-        controlsCol
-          .querySelectorAll('input[type="range"]')
-          .forEach((r) => (r.value = r.defaultValue || '0'));
+        Object.assign(cfg, structuredClone(DEFAULT_FILTER_CONFIG));
+        Object.assign(shadow, { x: 4, y: 4, blur: 8, color: '#171717' });
+        enableShadow.checked = false;
+        format = 'Full CSS class';
+        formatControl.querySelector('select').value = format;
+        for (const [field, value] of fields) {
+          for (const input of field.querySelectorAll('input'))
+            input.value = String(value);
+        }
+        for (const input of color.querySelectorAll('input'))
+          input.value = shadow.color;
+        useSample();
         update();
       };
       update();

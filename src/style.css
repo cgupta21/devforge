@@ -3064,6 +3064,31 @@ footer {
   border-radius: var(--radius-sm);
 }
 
+.filter-workspace .css-live-stage {
+  overflow: hidden;
+}
+
+.filter-sample {
+  text-align: center;
+  color: var(--bright);
+  font-size: clamp(1.2rem, 5vw, 2rem);
+  font-weight: 800;
+}
+
+.filter-image {
+  max-width: 100%;
+  max-height: 320px;
+  object-fit: contain;
+}
+
+.filter-workspace .qr-field .btn-secondary {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel-elevated);
+  color: var(--text);
+}
+
 .tr-reference {
   width: 110px;
   border: 1px dashed var(--muted);
@@ -3492,7 +3517,8 @@ footer {
     .uuid-workspace,
     .gradient-workspace,
     .radius-workspace,
-    .transform-workspace
+    .transform-workspace,
+    .filter-workspace
   )
   :is(
     .visual-preview-col,
