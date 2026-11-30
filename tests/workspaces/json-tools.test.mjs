@@ -676,6 +676,23 @@ test('json schema validates draft-07 and 2020-12 documents locally', async (t) =
     }
   });
 
+  const response = await page.request.get(page.url());
+  const csp = response.headers()['content-security-policy'] || '';
+  expect(csp).toContain("default-src 'self'");
+  expect(csp).toContain("worker-src 'self' blob:");
+  expect(csp).not.toContain('unsafe-eval');
+  expect(csp).not.toContain('wasm-unsafe-eval');
+  expect(await status.getAttribute('role')).toBe('status');
+
+  const runReport = async (dataText, schemaText) => {
+    await input.fill(dataText);
+    await secondary.fill(schemaText);
+    await run.click();
+    await expect(status).toContainText(/Completed|Error/);
+    const text = await output.inputValue();
+    return text ? JSON.parse(text) : null;
+  };
+
   const schema07 = {
     $schema: 'http://json-schema.org/draft-07/schema#',
     type: 'object',
@@ -693,6 +710,7 @@ test('json schema validates draft-07 and 2020-12 documents locally', async (t) =
   };
   const valid07Report = JSON.stringify(
     {
+      state: 'VALID',
       valid: true,
       status: 'Document is valid against schema.',
       draft: 'JSON Schema Draft-07 (default)',
@@ -706,7 +724,7 @@ test('json schema validates draft-07 and 2020-12 documents locally', async (t) =
   await secondary.fill(schema07Text);
   await run.click();
   await expect(output).toHaveValue(valid07Report);
-  await expect(status).toContainText('Completed');
+  await expect(status).toContainText('Completed: VALID');
 
   await run.click();
   await expect(output).toHaveValue(valid07Report);
@@ -726,26 +744,23 @@ test('json schema validates draft-07 and 2020-12 documents locally', async (t) =
     prefixItems: [{ type: 'string' }],
     minItems: 1,
   };
-  await input.fill(JSON.stringify(['安全 "quoted" \\ value']));
-  await secondary.fill(JSON.stringify(schema2020));
-  await run.click();
-  await expect(output).toHaveValue(
-    JSON.stringify(
-      {
-        valid: true,
-        status: 'Document is valid against schema.',
-        draft: 'JSON Schema Draft 2020-12',
-      },
-      null,
-      2,
-    ),
+  const report2020 = await runReport(
+    JSON.stringify(['安全 "quoted" \\ value']),
+    JSON.stringify(schema2020),
   );
+  expect(report2020).toEqual({
+    state: 'VALID',
+    valid: true,
+    status: 'Document is valid against schema.',
+    draft: 'JSON Schema Draft 2020-12',
+  });
 
-  await input.fill(JSON.stringify({ id: 'oops', username: 'ab' }));
-  await secondary.fill(schema07Text);
-  await run.click();
-  await expect(output).toHaveValue(/"valid": false/);
-  const invalidReport = JSON.parse(await output.inputValue());
+  const invalidReport = await runReport(
+    JSON.stringify({ id: 'oops', username: 'ab' }),
+    schema07Text,
+  );
+  expect(invalidReport.state).toBe('INVALID');
+  expect(invalidReport.valid).toBe(false);
   expect(invalidReport.draft).toBe('JSON Schema Draft-07 (default)');
   expect(invalidReport.errorCount).toBe(2);
   expect(invalidReport.errors).toEqual(
@@ -762,6 +777,7 @@ test('json schema validates draft-07 and 2020-12 documents locally', async (t) =
       }),
     ]),
   );
+  await expect(status).toContainText('Completed: INVALID');
 
   await page.locator('#example').click();
   expect(await input.inputValue()).toContain('"id": 101');
@@ -784,34 +800,203 @@ test('json schema validates draft-07 and 2020-12 documents locally', async (t) =
   });
   const unsafeData =
     '{"constructor":"safe","prototype":"ok","__proto__":{"polluted":false}}';
-  await input.fill(unsafeData);
-  await secondary.fill(unsafeSchema);
-  await run.click();
-  await expect(output).toHaveValue(valid07Report);
+  const unsafeReport = await runReport(unsafeData, unsafeSchema);
+  expect(unsafeReport.state).toBe('VALID');
+  expect(unsafeReport.valid).toBe(true);
   expect(await page.evaluate(() => typeof Object.prototype.constructor)).toBe(
     'function',
   );
   expect(await page.evaluate(() => Object.prototype.polluted)).toBeUndefined();
 
-  await input.fill('{"a":1}');
-  await secondary.fill(
+  const localRefReport = await runReport(
+    '7',
     JSON.stringify({
-      $schema: 'http://json-schema.org/draft-07/schema#',
-      $ref: 'https://example.invalid/remote.json',
+      definitions: { positive: { type: 'integer', minimum: 1 } },
+      $ref: '#/definitions/positive',
     }),
   );
-  await run.click();
-  await expect(status).toContainText('Error: Schema Compilation Error:');
-  expect(await output.inputValue()).toBe('');
+  expect(localRefReport.state).toBe('VALID');
+  expect(localRefReport.valid).toBe(true);
 
-  await secondary.fill(schema07Text);
+  const trueSchemaReport = await runReport('42', 'true');
+  expect(trueSchemaReport.state).toBe('VALID');
+  expect(trueSchemaReport.valid).toBe(true);
+
+  const decimalReport = await runReport(
+    '0.3',
+    JSON.stringify({ type: 'number', multipleOf: 0.1 }),
+  );
+  expect(decimalReport.state).toBe('VALID');
+  expect(decimalReport.valid).toBe(true);
+
+  const failClosedCases = [
+    [
+      'additionalProperties false with extra property',
+      {
+        type: 'object',
+        properties: { name: { type: 'string' } },
+        additionalProperties: false,
+      },
+      { name: 'DevForge', unexpected: true },
+      'INVALID',
+    ],
+    [
+      'patternProperties mismatch',
+      { type: 'object', patternProperties: { '^count_': { type: 'integer' } } },
+      { count_items: 'wrong' },
+      'INVALID',
+    ],
+    [
+      'conditional violation',
+      {
+        if: { properties: { enabled: { const: true } }, required: ['enabled'] },
+        then: { required: ['value'] },
+      },
+      { enabled: true },
+      'INVALID',
+    ],
+    [
+      'allOf violation',
+      { allOf: [{ type: 'string' }, { minLength: 3 }] },
+      'ab',
+      'INVALID',
+    ],
+    ['not violation', { not: { type: 'string' } }, 'text', 'INVALID'],
+    [
+      'contains failure',
+      { type: 'array', contains: { type: 'integer' } },
+      ['a', 'b'],
+      'INVALID',
+    ],
+    [
+      'draft-07 tuple items violation',
+      {
+        $schema: 'http://json-schema.org/draft-07/schema#',
+        items: [{ type: 'string' }, { type: 'integer' }],
+      },
+      ['ok', 'wrong'],
+      'INVALID',
+    ],
+    [
+      'draft-2020-12 prefixItems violation',
+      {
+        $schema: 'https://json-schema.org/draft/2020-12/schema',
+        prefixItems: [{ type: 'string' }],
+      },
+      [1],
+      'INVALID',
+    ],
+    [
+      'malformed minLength',
+      { type: 'string', minLength: '5' },
+      'abcdef',
+      'INVALID SCHEMA',
+    ],
+    ['false boolean schema', false, 42, 'INVALID'],
+    [
+      'local $ref type violation',
+      {
+        definitions: { count: { type: 'integer' } },
+        $ref: '#/definitions/count',
+      },
+      'wrong',
+      'INVALID',
+    ],
+    [
+      'reference cycle is interrupted',
+      {
+        definitions: {
+          a: { $ref: '#/definitions/b' },
+          b: { $ref: '#/definitions/a' },
+        },
+        $ref: '#/definitions/a',
+      },
+      {},
+      'EXECUTION ERROR',
+    ],
+    [
+      'fictional remote $ref',
+      {
+        $schema: 'http://json-schema.org/draft-07/schema#',
+        $ref: 'https://example.invalid/remote.json',
+      },
+      { a: 1 },
+      'UNSUPPORTED SCHEMA',
+    ],
+    [
+      'unsupported dialect',
+      {
+        $schema: 'https://json-schema.org/draft/2019-09/schema',
+        type: 'number',
+      },
+      1,
+      'UNSUPPORTED SCHEMA',
+    ],
+    [
+      'format keyword is never ignored',
+      { type: 'string', format: 'email' },
+      'not-an-email',
+      'UNSUPPORTED SCHEMA',
+    ],
+    [
+      'unknown keyword is never ignored',
+      { type: 'string', fictionalKeyword: true },
+      'text',
+      'UNSUPPORTED SCHEMA',
+    ],
+    [
+      'Unicode length uses code points',
+      { type: 'string', minLength: 2 },
+      '😀',
+      'INVALID',
+    ],
+    [
+      'decimal multipleOf is exact',
+      { type: 'number', multipleOf: 0.1 },
+      0.35,
+      'INVALID',
+    ],
+  ];
+
+  for (const [name, schema, data, expectedState] of failClosedCases) {
+    const report = await runReport(
+      JSON.stringify(data),
+      JSON.stringify(schema),
+    );
+    expect(report, name).not.toBeNull();
+    expect(report.state, name).toBe(expectedState);
+    expect(report.valid, name).toBe(false);
+    await expect(status).toContainText(`Completed: ${expectedState}`);
+  }
+  expect(externalRequests).toEqual([]);
+
+  const resourceReport = await runReport(
+    JSON.stringify(Array.from({ length: 2001 }, () => 1)),
+    JSON.stringify({ type: 'array', uniqueItems: true }),
+  );
+  expect(resourceReport.state).toBe('EXECUTION ERROR');
+  expect(resourceReport.valid).toBe(false);
+  await expect(status).toContainText('Completed: EXECUTION ERROR');
+
+  const recoveredReport = await runReport(JSON.stringify(data07), schema07Text);
+  expect(recoveredReport.state).toBe('VALID');
+  await expect(output).toHaveValue(valid07Report);
+
+  await context.setOffline(true);
+  try {
+    const offlineReport = await runReport(JSON.stringify(data07), schema07Text);
+    expect(offlineReport.state).toBe('VALID');
+    await expect(output).toHaveValue(valid07Report);
+  } finally {
+    await context.setOffline(false);
+  }
+
+  const malformedSchema = await runReport('{"id":1}', '{"type":');
+  expect(malformedSchema.state).toBe('INVALID SCHEMA');
+  await expect(status).toContainText('Completed: INVALID SCHEMA');
+
   await input.fill('{"id":1,}');
-  await run.click();
-  await expect(status).toContainText('Error:');
-  expect(await output.inputValue()).toBe('');
-
-  await secondary.fill('{"type":');
-  await input.fill('{"id":1}');
+  await secondary.fill(schema07Text);
   await run.click();
   await expect(status).toContainText('Error:');
   expect(await output.inputValue()).toBe('');
@@ -836,6 +1021,29 @@ test('json schema validates draft-07 and 2020-12 documents locally', async (t) =
   expect(await output.inputValue()).toBe('');
 
   await verifyWorkspaceLayouts(page, 'json-schema', browserName);
+
+  const assertVisibleFocus = async (width) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('Tab');
+    const focus = await page.evaluate(() => {
+      const element = document.activeElement;
+      const style = element ? getComputedStyle(element) : null;
+      return {
+        tag: element?.tagName,
+        outlineStyle: style?.outlineStyle,
+        outlineWidth: style?.outlineWidth,
+      };
+    });
+    expect(focus.tag, `focused element at ${width}px`).not.toBe('BODY');
+    expect(focus.outlineStyle, `focus outline at ${width}px`).not.toBe('none');
+    expect(focus.outlineWidth, `focus outline at ${width}px`).not.toBe('0px');
+  };
+
+  for (const width of [375, 1440]) await assertVisibleFocus(width);
+  await page.getByRole('button', { name: 'Switch theme' }).click();
+  for (const width of [375, 1440]) await assertVisibleFocus(width);
+
   expect(errors).toEqual([]);
 });
 

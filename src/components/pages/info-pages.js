@@ -237,13 +237,6 @@ export function renderLicensesPage() {
       copyright: '(c) Eemeli Aro',
     },
     {
-      name: 'Ajv JSON Schema Validator',
-      pkg: 'ajv',
-      license: 'MIT',
-      purpose: 'JSON Schema validation supporting Draft-07 and Draft 2020-12.',
-      copyright: '(c) 2015-2021 Evgeny Poberezkin',
-    },
-    {
       name: 'JSONPath Plus',
       pkg: 'jsonpath-plus',
       license: 'MIT',

@@ -2040,8 +2040,13 @@ ${
           let completionMessage = `Completed in ${meta?.timeMs || 0} ms.`;
           let completionState = 'completed';
           try {
-            const assertion = JSON.parse(result)?.assertion;
-            if (assertion?.status === 'passed') {
+            const parsedResult = JSON.parse(result);
+            const assertion = parsedResult?.assertion;
+            if (t.id === 'json-schema' && parsedResult?.state) {
+              completionMessage = `Completed: ${parsedResult.state} in ${meta?.timeMs || 0} ms.`;
+              completionState =
+                parsedResult.state === 'VALID' ? 'completed' : 'error';
+            } else if (assertion?.status === 'passed') {
               completionMessage = `Assertion passed in ${meta?.timeMs || 0} ms.`;
             } else if (assertion?.status === 'failed') {
               completionMessage = `Assertion failed in ${meta?.timeMs || 0} ms.`;

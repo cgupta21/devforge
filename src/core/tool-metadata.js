@@ -1068,7 +1068,7 @@ export const allToolsMetadata = [
     name: 'JSON Schema Validator',
     category: 'JSON',
     symbol: '📋',
-    desc: 'Validate JSON documents against Draft-07 and Draft 2020-12 schemas.',
+    desc: 'Validate JSON documents with a CSP-safe, fail-closed Draft-07 / Draft 2020-12 subset.',
     actions: ['Validate Schema'],
     example:
       '{\n  "schema": {\n    "$schema": "http://json-schema.org/draft-07/schema#",\n    "type": "object",\n    "properties": {\n      "id": { "type": "number" }\n    },\n    "required": ["id"]\n  },\n  "data": {\n    "id": 101\n  }\n}',

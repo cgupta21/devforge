@@ -167,7 +167,7 @@ src/
       tree-viewer.js       # Hierarchical object/array parser
       diff.js              # Structural diff engine (key-order independent)
       jsonpath.js          # JSONPath Plus query tester (eval disabled)
-      schema-validator.js  # JSON Schema validator (Ajv Draft-07 & Draft 2020-12)
+      schema-validator.js  # CSP-safe, fail-closed Draft-07 / Draft 2020-12 subset
       typescript.js        # TypeScript interface & type definition generator
 
     conversion/
