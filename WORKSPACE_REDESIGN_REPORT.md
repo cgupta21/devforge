@@ -377,4 +377,3 @@ Phase 24 resumed from the accepted 98/100 checkpoint `6fd69fc1cc1efd1f9354cadbd0
 ### Final inventory and preview
 
 The final registry contains exactly 100 tools, 100 unique IDs and 20 categories. The production build generated 107 `dist/**/index.html` canonical pages, including `https://devforge-tools.pages.dev/tools/env-editor/`. Local preview: run `npm run preview -- --host 127.0.0.1 --port 4173` and open `http://127.0.0.1:4173/`.
-| Git Command Builder | git-command-builder | DevOps | PENDING | PENDING | — | Pending source review and browser coverage |
