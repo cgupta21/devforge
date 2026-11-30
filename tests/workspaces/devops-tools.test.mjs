@@ -183,15 +183,14 @@ test('.env File Editor parses, edits, masks and exports exact dotenv text', asyn
   await expect(
     page.locator('#env-var-rows input[aria-label="Value for APP_NAME"]'),
   ).toHaveAttribute('type', 'text');
-  expect(await page.locator('#env-masked-preview').textContent()).toContain(
-    'API_KEY=********',
-  );
-  expect(await page.locator('#env-masked-preview').textContent()).toContain(
-    'DB_PASSWORD=********',
-  );
-  expect(await page.locator('#env-masked-preview').textContent()).not.toContain(
-    'demo_test_value_123',
-  );
+  const maskedPreview = await page.locator('#env-masked-preview').textContent();
+  expect(maskedPreview).toContain('API_KEY=********');
+  expect(maskedPreview).toContain('DB_PASSWORD=********');
+  // Independently verify each raw secret value is absent from the masked preview.
+  expect(maskedPreview).not.toContain('demo_test_value_123');
+  expect(maskedPreview).not.toContain('example_not_a_real_password');
+  // Non-secret values remain visible in the masked preview.
+  expect(maskedPreview).toContain('APP_NAME=DevForge');
 
   await page.locator('#env-show-secrets').check();
   await expect(
@@ -505,6 +504,27 @@ test('Git Command Builder generates exact, quoted and safely classified recipes'
   await page.locator('#git-branchName').fill('-main');
   await page.locator('#git-run').click();
   await expect(status).toContainText('not a valid Git branch name');
+
+  // Option injection: a leading-hyphen branch is rejected, never emitted as a flag.
+  await page.locator('#git-branchName').fill('--upload-pack=touch /tmp/pwn');
+  await page.locator('#git-run').click();
+  await expect(status).toContainText('not a valid Git branch name');
+  await expect(output).toHaveValue('');
+  // Option injection: a leading-hyphen remote is rejected.
+  await page.locator('#git-branchName').fill('feature/new-tool');
+  await page.locator('#git-remote').fill('--evil');
+  await page.locator('#git-run').click();
+  await expect(status).toContainText('Remote name is not valid');
+  await expect(output).toHaveValue('');
+  await page.locator('#git-remote').fill('origin');
+  // Option injection: an option-like pathspec is neutralised by the `--` separator
+  // and single-quoting, so it is parsed as a path, not a flag.
+  await page.locator('#git-pathspec').fill('--all');
+  const pathspecInert = await runGit(page);
+  expect(pathspecInert).toContain("git add -- '--all'");
+  expect(pathspecInert).not.toContain('git add --all\n');
+  await page.locator('#git-pathspec').fill('.');
+
   await page.locator('#git-branchName').fill('feature/new-tool');
   await page.locator('#git-commitMessage').fill('');
   await page.locator('#git-run').click();
