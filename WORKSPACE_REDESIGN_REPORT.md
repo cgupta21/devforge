@@ -518,3 +518,57 @@ Phase 25B.2 focused strictly on release-readiness review of parser correctness, 
 ### 4. Status
 
 Phase 25B.2 is **COMPLETE**. All 100 tools preserved, 20 categories preserved, 107 SEO pages preserved, version `v1.0.4`. Paused for owner review before Phase 25B.3.
+
+## Phase 25B.4 — Execution Safety and Remaining Correctness
+
+Starting checkpoint `a194ab041d5c56e713a84e0497b908dd39c6c703`; `main`/`origin/main` unchanged at `5cd92a880a64f8e911dd3b2fffde78e2f084100c`; version `v1.0.4`; 100 tools; 20 categories; 107 canonical SEO pages.
+
+### Worker timeout and termination (Regex) — CORRECTED/VERIFIED
+
+The worker lifecycle was extracted from `src/main.js` into a DOM-free production module `src/core/worker-runner.js` with an injected worker factory (no backdoors, no fake modes; production deadlines unchanged: regex 1200 ms, others 25000 ms). `tests/worker-runner.test.mjs` (5/5) drives the real controller with a non-completing fixture worker and proves: the deadline fires, the actual worker is terminated, loading state clears, feedback is accurate, a timed-out operation cannot overwrite a newer result (stale rejection), a subsequent normal operation succeeds, and repeated timeout recovery works. The 25B.1 deferred gap is now closed.
+
+### JSON Schema pattern execution safety — VERIFIED
+
+`compilePattern` fails closed (UNSUPPORTED SCHEMA) for over-length, lookbehind, Unicode property escapes and nested-quantifier patterns; pattern input beyond 20000 code units returns EXECUTION ERROR; patterns run inside the worker so a catastrophic pattern is terminated by the controller and can never report VALID. Added a regression in `tests/json-schema.test.mjs` (now 9/9).
+
+### Shared worker lifecycle — VERIFIED
+
+`stop()` (terminate + operation invalidation) runs on navigation, home, clear/reset, run and keyboard shortcuts; per-run operation ids reject stale results; worker error/transfer/timeout paths terminate and surface feedback. Covered by worker-runner suite plus existing workspace stale-protection tests.
+
+### Date & Time — CORRECTED (timestamp) / VERIFIED (date-difference, converter)
+
+Independently reproduced defect: `timestamp` `To Unix` accepted a timezone-less date-time and `Date.parse` treated it as host-local, yielding different Unix seconds per host TZ (Kolkata 1717223400 vs New York 1717257600 vs UTC 1717243200). Fixed `isoToMs` to interpret timezone-less date-times as UTC (date-only unchanged). Added `tests/timestamp.test.mjs` (3/3). `date-difference` already uses UTC boundaries, leap-year and strict parsing; `datetime-converter` floors to integer ms and uses native `Intl` (documented).
+
+### Encoding — DOCUMENTED LIMITATION
+
+11 tools verified (suite 11/11). Limitations unchanged: Base58Check out of scope; ASCII 7-bit only; Unicode/emoji rejected in ASCII; Firefox textareas drop U+0000 (NUL transport asserted in Chromium/WebKit); grapheme counting depends on `Intl.Segmenter`; URL encoding vs validation distinct.
+
+### Networking — DOCUMENTED LIMITATION
+
+8 tools verified (suite 8/8). Curated 30-code HTTP status reference (not live); heuristic User-Agent parsing; local-only IPv4/IPv6 arithmetic (no DNS/scan/reachability); browser URL parser; query values are strings; generated request snippets are inert and never executed.
+
+### Security evidence gaps — DISPOSITION
+
+25B.1 gaps: the regex worker timeout/cancellation gap is now closed (above). Sensitive-data persistence, AES envelope handling, JWT signature-vs-claims, private-key/password handling and crypto failure recovery remain covered by `tests/security-vectors.test.mjs` (12/12) and the security workspace suite (13/13). RSA 4096 generation not re-run across browsers (already evidenced in 25B.1).
+
+### DevOps evidence gaps — DISPOSITION
+
+25B.3 source/test/log evidence stands. Shell argument boundaries are verified by exact full-command string assertions (POSIX and PowerShell); quoting alone is not relied on for option injection — validation rejects leading-hyphen refs and `git add --` separates pathspecs. Raw secret absence from masked previews and sensitive-storage/URL checks pass. Analytics: cookieless Cloudflare Web Analytics is referenced only in the privacy page; no analytics/beacon script is bundled in the repo, so production payload verification is DEFERRED to the authorized production phase (25D). No telemetry claim of "zero" is made.
+
+### Phase 25B.2 evidence — VERIFIED with documented inconsistency
+
+Programmatic check: registry 100 records / 100 unique ids; metadata 100 records / 100 unique ids; 20 categories each; category sets match. However the **id sets do not match for 3 generator tools**: registry/tool-source ids `password-generator`/`random-token`/`nanoid-generator` vs metadata/loader ids `password`/`token`/`nanoid`. This is a documented inconsistency between two internally-consistent namespaces (UI/routing+worker loader use metadata ids; unit tests use registry ids) with no cross-namespace lookup, so it is not a runtime defect and not a release blocker. JSON-to-YAML and YAML merge-key rejection have real browser coverage.
+
+### Verification (agent-executed, PowerShell; raw logs in `%LOCALAPPDATA%\Temp\kilo\devforge_25b3_scratch`)
+
+- `git diff --check` / `git diff --cached --check`: clean, exit 0.
+- `npm run format:check`: exit 0. `npm audit`: 0 vulnerabilities.
+- `npm test`: 144/144 pass, exit 0 (added worker-runner 5, json-schema pattern 1, timestamp 3).
+- `npm run build` (SITE_URL=https://devforge-tools.pages.dev): 107 pages, exit 0.
+- `node test-all-100-routes.mjs`: 100/100, exit 0. `node test-browser-smoke.mjs`: 16/16, exit 0.
+- `node --test tests/security-vectors.test.mjs`: 12/12. `node --test tests/json-schema.test.mjs`: 9/9.
+- 18 dedicated workspace suites (chromium): 115/115, all exit 0. Testing/JSON/Date-Time also pass in Firefox and WebKit.
+
+### Status
+
+Phase 25B.4 **PARTIALLY COMPLETE**: all mandatory requirements addressed; one production-only analytics payload verification DEFERRED to 25D; one documented id-namespace inconsistency (non-blocking). Release readiness remains **NOT YET APPROVED**. Phase 25C not started.

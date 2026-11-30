@@ -370,3 +370,29 @@ test('JSON Schema handles prototype-pollution property names without mutation', 
   assert.equal(Object.prototype.polluted, undefined);
   assert.equal(typeof Object.prototype.constructor, 'function');
 });
+
+test('JSON Schema pattern execution fails closed instead of reporting VALID', () => {
+  // Catastrophic nested-quantifier patterns are rejected as UNSUPPORTED SCHEMA
+  // before any regex runs, so they can never block or return VALID.
+  assertState(
+    validate({ type: 'string', pattern: '(a+)+$' }, 'a'.repeat(30) + '!'),
+    'UNSUPPORTED SCHEMA',
+  );
+  // Over-length pattern is rejected fail-closed.
+  assertState(
+    validate({ type: 'string', pattern: 'a'.repeat(201) }, 'a'),
+    'UNSUPPORTED SCHEMA',
+  );
+  // Pattern input beyond the code-unit limit returns EXECUTION ERROR, never VALID,
+  // even when the pattern would otherwise match.
+  assertState(
+    validate({ type: 'string', pattern: '^a+$' }, 'a'.repeat(20001)),
+    'EXECUTION ERROR',
+  );
+  // A genuine, bounded match still returns VALID.
+  assertState(
+    validate({ type: 'string', pattern: '^a+$' }, 'aaa'),
+    'VALID',
+    true,
+  );
+});

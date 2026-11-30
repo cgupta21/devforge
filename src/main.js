@@ -5,6 +5,7 @@ import {
 } from './core/tool-metadata.js';
 import { storageRead, storageSave } from './core/storage.js';
 import { checkInputLimits, escapeHtml } from './core/validation.js';
+import { createWorkerRunner } from './core/worker-runner.js';
 import { renderMachineHtml, updateMachineState } from './components/machine.js';
 import { renderTreeViewer } from './components/tree-viewer.js';
 import { renderDataTable } from './components/data-table.js';
@@ -580,9 +581,10 @@ let recent = storageRead('df-recent', []);
 let filter = 'All tools';
 let current = null;
 let activeInfoPage = null;
-let worker = null;
-let timeout = null;
-let operation = 0;
+const runner = createWorkerRunner({
+  createWorker: () =>
+    new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }),
+});
 
 const icon = '/brand/icon.svg';
 
@@ -773,12 +775,7 @@ function nav() {
 }
 
 function stop() {
-  operation++;
-  if (worker) {
-    worker.terminate();
-  }
-  worker = null;
-  clearTimeout(timeout);
+  runner.stop();
 }
 
 function home() {
@@ -2014,124 +2011,92 @@ ${
             ? secondaryInput.value
             : undefined;
 
-      worker = new Worker(new URL('./worker.js', import.meta.url), {
-        type: 'module',
-      });
-      const currentOp = operation;
-
-      worker.onmessage = (e) => {
-        if (currentOp !== operation) return;
-        clearTimeout(timeout);
-        const { result, error, meta } = e.data;
-
-        if (error) {
-          if (usesStaleProtection)
-            clearWorkspaceResult(
-              `Error: ${error}`,
-              'error',
-              opInfo.type,
-              opInfo,
-            );
-          else status(`Error: ${error}`, 'error', opInfo.type, opInfo);
-        } else {
-          output.value = result;
-          updateLineNumbers(output, outLines);
-          updateStats(result, outCount);
-          let completionMessage = `Completed in ${meta?.timeMs || 0} ms.`;
-          let completionState = 'completed';
-          try {
-            const parsedResult = JSON.parse(result);
-            const assertion = parsedResult?.assertion;
-            if (t.id === 'json-schema' && parsedResult?.state) {
-              completionMessage = `Completed: ${parsedResult.state} in ${meta?.timeMs || 0} ms.`;
-              completionState =
-                parsedResult.state === 'VALID' ? 'completed' : 'error';
-            } else if (assertion?.status === 'passed') {
-              completionMessage = `Assertion passed in ${meta?.timeMs || 0} ms.`;
-            } else if (assertion?.status === 'failed') {
-              completionMessage = `Assertion failed in ${meta?.timeMs || 0} ms.`;
-              completionState = 'error';
-            }
-          } catch {}
-          status(completionMessage, completionState, opInfo.type, opInfo);
-
-          if (t.id === 'json-tree') {
-            try {
-              renderTreeViewer(interactiveContainer, JSON.parse(input.value));
-              interactiveContainer.style.display = 'block';
-            } catch {}
-          } else if (t.id === 'csv-viewer') {
-            try {
-              const rawCsv =
-                input.value.charCodeAt(0) === 0xfeff
-                  ? input.value.slice(1)
-                  : input.value;
-              renderDataTable(interactiveContainer, rawCsv, opts.delimiter);
-              interactiveContainer.style.display = 'block';
-              editorsArea.style.display = 'none';
-            } catch {}
-          } else if (t.id === 'markdown-preview') {
-            interactiveContainer.innerHTML = `<div class="rendered-markdown-body">${result}</div>`;
-            interactiveContainer.style.display = 'block';
-          } else if (t.id === 'html-preview') {
-            interactiveContainer.innerHTML = `<iframe sandbox="" class="preview-sandbox-iframe" srcdoc="${result.replace(/"/g, '&quot;')}"></iframe>`;
-            interactiveContainer.style.display = 'block';
-          } else if (
-            (isNetworkingTool(t.id) && hasNetworkingSummary(t.id)) ||
-            (isConversionTool(t.id) && hasConversionSummary(t.id)) ||
-            (isDateTimeTool(t.id) && DATE_TIME_STRUCTURED_TOOL_IDS.has(t.id)) ||
-            (isTestingTool(t.id) &&
-              (t.id === 'mime-inspector' ||
-                t.id === 'cron-builder' ||
-                t.id === 'mock-data-generator' ||
-                t.id === 'qr-reader' ||
-                t.id === 'regex'))
-          ) {
-            const hasSummary = renderStructuredSummary(
-              interactiveContainer,
-              result,
-              t.id === 'mock-data-generator' ? { previewLimit: 20 } : {},
-            );
-            interactiveContainer.style.display = hasSummary ? 'block' : 'none';
-          }
-        }
-      };
-
-      worker.onerror = (err) => {
-        if (currentOp !== operation) return;
-        stop();
-        const message = `Worker Error: ${err.message || 'Execution failed'}`;
-        if (usesStaleProtection)
-          clearWorkspaceResult(message, 'error', opInfo.type, opInfo);
-        else status(message, 'error', opInfo.type, opInfo);
-      };
-
-      worker.onmessageerror = () => {
-        if (currentOp !== operation) return;
-        stop();
-        const message = 'Worker Error: Result could not be transferred.';
+      const handleError = (message) => {
         if (usesStaleProtection)
           clearWorkspaceResult(message, 'error', opInfo.type, opInfo);
         else status(message, 'error', opInfo.type, opInfo);
       };
 
       const timeLimit = t.id === 'regex' ? 1200 : 25000;
-      timeout = setTimeout(() => {
-        stop();
-        const message = 'Operation exceeded the safety time limit.';
-        if (usesStaleProtection)
-          clearWorkspaceResult(message, 'error', opInfo.type, opInfo);
-        else status(message, 'error', opInfo.type, opInfo);
-      }, timeLimit);
+      runner.run(
+        {
+          id: t.id,
+          input: input.value,
+          action: engineAction,
+          options: opts,
+          indent: opts.indent || 2,
+          secondaryInput: jsonWorkerArg,
+        },
+        {
+          onResult: (result, meta) => {
+            output.value = result;
+            updateLineNumbers(output, outLines);
+            updateStats(result, outCount);
+            let completionMessage = `Completed in ${meta?.timeMs || 0} ms.`;
+            let completionState = 'completed';
+            try {
+              const parsedResult = JSON.parse(result);
+              const assertion = parsedResult?.assertion;
+              if (t.id === 'json-schema' && parsedResult?.state) {
+                completionMessage = `Completed: ${parsedResult.state} in ${meta?.timeMs || 0} ms.`;
+                completionState =
+                  parsedResult.state === 'VALID' ? 'completed' : 'error';
+              } else if (assertion?.status === 'passed') {
+                completionMessage = `Assertion passed in ${meta?.timeMs || 0} ms.`;
+              } else if (assertion?.status === 'failed') {
+                completionMessage = `Assertion failed in ${meta?.timeMs || 0} ms.`;
+                completionState = 'error';
+              }
+            } catch {}
+            status(completionMessage, completionState, opInfo.type, opInfo);
 
-      worker.postMessage({
-        id: t.id,
-        input: input.value,
-        action: engineAction,
-        options: opts,
-        indent: opts.indent || 2,
-        secondaryInput: jsonWorkerArg,
-      });
+            if (t.id === 'json-tree') {
+              try {
+                renderTreeViewer(interactiveContainer, JSON.parse(input.value));
+                interactiveContainer.style.display = 'block';
+              } catch {}
+            } else if (t.id === 'csv-viewer') {
+              try {
+                const rawCsv =
+                  input.value.charCodeAt(0) === 0xfeff
+                    ? input.value.slice(1)
+                    : input.value;
+                renderDataTable(interactiveContainer, rawCsv, opts.delimiter);
+                interactiveContainer.style.display = 'block';
+                editorsArea.style.display = 'none';
+              } catch {}
+            } else if (t.id === 'markdown-preview') {
+              interactiveContainer.innerHTML = `<div class="rendered-markdown-body">${result}</div>`;
+              interactiveContainer.style.display = 'block';
+            } else if (t.id === 'html-preview') {
+              interactiveContainer.innerHTML = `<iframe sandbox="" class="preview-sandbox-iframe" srcdoc="${result.replace(/"/g, '&quot;')}"></iframe>`;
+              interactiveContainer.style.display = 'block';
+            } else if (
+              (isNetworkingTool(t.id) && hasNetworkingSummary(t.id)) ||
+              (isConversionTool(t.id) && hasConversionSummary(t.id)) ||
+              (isDateTimeTool(t.id) &&
+                DATE_TIME_STRUCTURED_TOOL_IDS.has(t.id)) ||
+              (isTestingTool(t.id) &&
+                (t.id === 'mime-inspector' ||
+                  t.id === 'cron-builder' ||
+                  t.id === 'mock-data-generator' ||
+                  t.id === 'qr-reader' ||
+                  t.id === 'regex'))
+            ) {
+              const hasSummary = renderStructuredSummary(
+                interactiveContainer,
+                result,
+                t.id === 'mock-data-generator' ? { previewLimit: 20 } : {},
+              );
+              interactiveContainer.style.display = hasSummary
+                ? 'block'
+                : 'none';
+            }
+          },
+          onError: handleError,
+        },
+        timeLimit,
+      );
     };
   });
 }

@@ -319,3 +319,23 @@ Independent Node fixtures (`tests/json-schema.test.mjs`, 8 tests) and the real-b
   - Browser workspace test suites (`data-conversion-tools.test.mjs` & `csv-yaml-tools.test.mjs`): All passed in Chromium, Firefox, and WebKit.
   - Final regression boundary: All 18 dedicated workspace browser suites executed sequentially (115/115 workspace checks passing).
 - Status: Phase 25B.2 COMPLETE. Paused for owner review before Phase 25B.3.
+
+## Phase 25B.3 - DevOps Security Audit (COMPLETE)
+
+- Scope: `.env` privacy and Git command safety for `env-editor` and `git-command-builder` on `feature/workspace-redesign`. Prior fabricated commit `f9c2b1e7...` confirmed nonexistent; accepted checkpoint `0e08eb4`.
+- Findings: `.env` masking independently verified (raw `demo_test_value_123` and `example_not_a_real_password` absent from masked preview; no secret persistence/URL; zero external requests). Git option injection prevented by ref validation (leading-hyphen branch/remote rejected) and `git add --` pathspec separation; quoting is not the defense. Strengthened `tests/workspaces/devops-tools.test.mjs`.
+- Verification: unit 135/135; devops browser 2/2 Chromium/Firefox/WebKit; format/audit/routes 100/100/smoke 16/16 all exit 0.
+- Status: Phase 25B.3 COMPLETE. Local checkpoint `a194ab041d5c56e713a84e0497b908dd39c6c703`. Paused for owner review before Phase 25B.4.
+
+## Phase 25B.4 - Execution Safety and Remaining Correctness (PARTIALLY COMPLETE)
+
+- Scope: release-readiness correctness/execution-safety review; no redesign, no new tools, no backend, no dependency added, strict CSP and crypto defaults preserved.
+- Worker timeout/termination: extracted DOM-free `src/core/worker-runner.js` (injected worker factory, production 1200 ms regex / 25000 ms other deadlines unchanged). `tests/worker-runner.test.mjs` (5/5) proves real termination, accurate timeout feedback, stale-result rejection, recovery and repeated recovery. Closes the 25B.1 deferred gap. CORRECTED/VERIFIED.
+- JSON Schema pattern safety: fail-closed compile (UNSUPPORTED SCHEMA) + worker isolation + 20000-code-unit input limit; incomplete/timed-out validation cannot report VALID. Regression added (`tests/json-schema.test.mjs` 9/9). VERIFIED.
+- Shared worker lifecycle: stop() on navigation/home/clear/reset/run/shortcuts; per-run operation ids reject stale output. VERIFIED.
+- Date & Time: reproduced and CORRECTED a genuine defect where `timestamp` `To Unix` parsed timezone-less date-times as host-local (non-deterministic across TZ); now interpreted as UTC. `tests/timestamp.test.mjs` (3/3). `date-difference`/`datetime-converter` VERIFIED.
+- Encoding (11/11) and Networking (8/8): DOCUMENTED LIMITATIONS unchanged (Base58Check out of scope, ASCII 7-bit, Firefox U+0000 textarea drop, Intl.Segmenter graphemes; curated HTTP status, heuristic UA, local-only IP/CIDR, browser URL parser, string query values, inert snippets).
+- Security evidence: regex timeout/cancellation gap CLOSED; other crypto evidence covered by security-vectors 12/12 and security workspace 13/13; RSA 4096 not re-run (already evidenced). DevOps evidence: 25B.3 stands; analytics is cookieless Cloudflare referenced only in privacy page, no beacon bundled -> production payload verification DEFERRED to 25D; no "zero telemetry" claim.
+- Phase 25B.2 evidence: registry 100/100 ids, metadata 100/100 ids, 20 categories, category sets match; id sets diverge for 3 generator tools (`password-generator`/`random-token`/`nanoid-generator` vs `password`/`token`/`nanoid`) - DOCUMENTED non-blocking namespace inconsistency (no cross-namespace lookup; not a runtime defect). JSON-to-YAML + YAML merge-key rejection have real browser coverage.
+- Verification (agent-executed): git diff checks clean; format:check exit 0; npm audit 0; npm test 144/144; build 107 pages; routes 100/100; smoke 16/16; security-vectors 12/12; json-schema 9/9; 18 workspace suites chromium 115/115; testing/json/date-time pass in Firefox and WebKit.
+- Status: Phase 25B.4 PARTIALLY COMPLETE (production analytics verification deferred to 25D; one documented id-namespace inconsistency). Release readiness NOT YET APPROVED. Phase 25C not started.

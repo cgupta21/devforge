@@ -77,7 +77,14 @@ function isoToMs(text) {
   if (!ISO_DATE.test(text)) {
     throw new Error('Invalid date. Use an ISO date with an explicit timezone.');
   }
-  const milliseconds = Date.parse(text.replace(' ', 'T'));
+  let normalized = text.replace(' ', 'T');
+  // A date-time without an explicit timezone is interpreted as UTC so the
+  // result is deterministic and matches the documented explicit-timezone
+  // contract. Date-only forms are already UTC per ISO 8601 and are unchanged.
+  if (normalized.includes('T') && !/(?:z|[+-]\d{2}:\d{2})$/i.test(normalized)) {
+    normalized += 'Z';
+  }
+  const milliseconds = Date.parse(normalized);
   if (!Number.isFinite(milliseconds)) {
     throw new Error('Invalid date. Use an ISO date with an explicit timezone.');
   }
