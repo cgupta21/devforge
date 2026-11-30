@@ -622,3 +622,22 @@ Captured (desktop/mobile home dark/light, desktop/mobile workspace dark/light, c
 ### Status
 
 Phase 25C **PARTIALLY COMPLETE**: automated a11y/responsive/contrast corrections verified; WCAG conformance NOT claimed (human/screen-reader/zoom/physical-device review still required). Release readiness **NOT YET APPROVED**. Phase 25D not started.
+
+## Phase 25D - Native Worker lifecycle verification and release-candidate hardening (2026-12-01 01:25)
+
+- Scope: close the Phase 25B.1/25C deferred gap by exercising the REAL production controller (`src/core/worker-runner.js`) with a NATIVE browser Worker (no test doubles, no fake modes) under the production deadline/termination/stale contract; re-verify the mandatory battery; no redesign, no new tools, no dependency added, strict CSP and client-side-only preserved.
+- New `tests/native-worker.test.mjs` (3/3 Chromium/Firefox/WebKit): a fixture page served only by the test's own `node:http` server (never shipped in dist) imports the real `/worker-runner.js` and drives a low-CPU pending native Worker plus a responsive native Worker through one real controller. Asserts exactly one accurate timeout, real `terminate()` invoked once, controller idle after timeout, native worker actually stopped (heartbeats cease), main thread responsive (<100 ms), stale result ignored, replacement worker succeeds, three repeated timeouts each reported, and recovery after repeated timeouts. Closes the deterministic real-Worker timeout/termination/recovery proof deferred from 25B.1.
+- Defects corrected this phase (independent evidence): (1) fixture module path used `../../src` (resolved to `C:\CG_PROJECT\src`) instead of `../src` so the server returned an ENOENT body that the browser parsed as JS (\"Unexpected identifier 'such'\"); (2) `createWorker` closure captured a single pending state so the replacement/recovery runs never used the responsive worker; scenario now uses a mutable `nextUrl` and tracks each made state. Worker-runner production logic was correct and unchanged (proven by isolated repros).
+- CSP/SEO/PWA/analytics/privacy: re-verified through the existing gates that enforce them - 100-route suite (strict CSP, cache isolation, zero external requests), build (107 canonical SEO pages + sitemap/robots/llms.txt), smoke 16/16. Analytics remains cookieless Cloudflare referenced only in the privacy page; no beacon bundled; no \"zero telemetry\" claim (production payload verification remains a DOCUMENTED LIMITATION).
+- Registry/metadata id divergence (`password-generator`/`random-token`/`nanoid-generator` vs `password`/`token`/`nanoid`) remains an intentional dual namespace, non-blocking, no cross-namespace lookup, not a runtime defect (DOCUMENTED, unchanged from 25B.4).
+- Accessibility contrast residual (4 light / 2 dark) remains decorative/brand-accent/user preview samples (DOCUMENTED LIMITATION from 25C); WCAG conformance NOT claimed.
+
+### Verification (agent-executed, PowerShell; raw logs in scratch)
+
+- git diff --check clean; `npm run format:check` exit 0; `npm test` 144/144; `npm audit` 0 vulnerabilities; `npm run build` 107 pages; `node test-all-100-routes.mjs` 100/100; `node test-browser-smoke.mjs` 16/16.
+- Node sub-suites: security-vectors 12/12, json-schema 9/9, worker-runner 5/5, timestamp 3/3, native-worker 3/3 (32/32 combined).
+- 19 dedicated suites (chromium): 120/120 (115 baseline + 5 accessibility). native-worker 3/3 and accessibility 5/5 in Firefox and WebKit.
+
+### Status
+
+Phase 25D **COMPLETE (automated scope)**: real native-Worker timeout/termination/recovery proven across Chromium/Firefox/WebKit; full mandatory battery green. Human/screen-reader/zoom/physical-device review and production analytics payload verification remain DOCUMENTED LIMITATIONS. Release readiness **NOT YET APPROVED**; paused for owner review.
