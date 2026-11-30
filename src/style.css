@@ -1260,7 +1260,7 @@ p {
   color: var(--bright);
 }
 .bc-sep {
-  color: var(--line);
+  color: var(--muted);
 }
 .bc-cur {
   color: var(--text-bright);
@@ -1398,16 +1398,25 @@ p {
 }
 .editor-title {
   font-weight: 700;
-  color: var(--text-bright);
+  color: #f5f5f5;
 }
 .editor-stats {
-  color: var(--muted);
+  color: #a3a3a3;
   font-size: 10px;
 }
 .editor-head-actions {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+.editor-head .ghost {
+  color: #f5f5f5;
+}
+.editor-head .editor-stats {
+  color: #a3a3a3;
+}
+.editor-head .ghost:hover {
+  background: rgba(255, 255, 255, 0.08);
 }
 .editor-head-actions button {
   padding: 4px 8px;
@@ -1427,7 +1436,7 @@ p {
   font:
     13px/1.65 Consolas,
     monospace;
-  color: #555;
+  color: #8a8a8a;
   user-select: none;
   background: #141414;
   border-right: 1px solid var(--line-subtle);
@@ -1678,7 +1687,7 @@ footer {
   font:
     14px/1.65 Consolas,
     monospace;
-  color: #666;
+  color: #8a8a8a;
   background: rgba(0, 0, 0, 0.15);
   user-select: none;
   text-align: right;
@@ -1980,7 +1989,7 @@ footer {
 /* Light Theme Overrides */
 .light .line-numbers {
   background: rgba(0, 0, 0, 0.04);
-  color: #888;
+  color: #6f6f6f;
 }
 
 .light .tree-row:hover {
@@ -2133,7 +2142,7 @@ footer {
 }
 .slider-input-row input[type='number'] {
   width: 75px;
-  background: #121212;
+  background: var(--panel);
   color: var(--text);
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -2156,7 +2165,7 @@ footer {
 }
 .color-input-row input[type='text'] {
   flex: 1;
-  background: #121212;
+  background: var(--panel);
   color: var(--text);
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -2165,7 +2174,7 @@ footer {
 }
 .select-control select {
   width: 100%;
-  background: #121212;
+  background: var(--panel);
   color: var(--text);
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -2176,7 +2185,7 @@ footer {
   flex-direction: column;
   justify-content: center;
   padding: 16px;
-  background: #121212;
+  background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 6px;
 }
@@ -2223,7 +2232,7 @@ footer {
   font:
     14px/1.65 Consolas,
     monospace;
-  color: #666;
+  color: #8a8a8a;
   background: rgba(0, 0, 0, 0.15);
   user-select: none;
   text-align: right;
@@ -2525,7 +2534,7 @@ footer {
 /* Light Theme Overrides */
 .light .line-numbers {
   background: rgba(0, 0, 0, 0.04);
-  color: #888;
+  color: #6f6f6f;
 }
 
 .light .tree-row:hover {
@@ -2678,7 +2687,7 @@ footer {
 }
 .slider-input-row input[type='number'] {
   width: 75px;
-  background: #121212;
+  background: var(--panel);
   color: var(--text);
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -2701,7 +2710,7 @@ footer {
 }
 .color-input-row input[type='text'] {
   flex: 1;
-  background: #121212;
+  background: var(--panel);
   color: var(--text);
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -2710,7 +2719,7 @@ footer {
 }
 .select-control select {
   width: 100%;
-  background: #121212;
+  background: var(--panel);
   color: var(--text);
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -2721,7 +2730,7 @@ footer {
   flex-direction: column;
   justify-content: center;
   padding: 16px;
-  background: #121212;
+  background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 6px;
 }

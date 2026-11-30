@@ -572,3 +572,53 @@ Programmatic check: registry 100 records / 100 unique ids; metadata 100 records 
 ### Status
 
 Phase 25B.4 **PARTIALLY COMPLETE**: all mandatory requirements addressed; one production-only analytics payload verification DEFERRED to 25D; one documented id-namespace inconsistency (non-blocking). Release readiness remains **NOT YET APPROVED**. Phase 25C not started.
+
+## Phase 25C — Accessibility, Responsive Design and Browser Compatibility
+
+Starting checkpoint `178967d05cb314e4c3990cedffbfd8a41189e8d2`; `main`/`origin/main` unchanged at `5cd92a880a64f8e911dd3b2fffde78e2f084100c`; version `1.0.4`; 100 tools; 20 categories; 107 canonical SEO pages. Forge Engine, branding, tokens (#171717, #06110c, #a31c1b), themes and all tool workspaces preserved. No redesign.
+
+### Automated accessibility (new `tests/workspaces/accessibility.test.mjs`, 5/5 Chromium/Firefox/WebKit)
+
+- **Contrast (1.4.3):** computed contrast for shared editor chrome and line numbers in both themes, ≥4.5:1. CORRECTED.
+- **Overflow (1.4.10):** `scrollWidth ≤ clientWidth` across 320/375/390/430/768/1024/1440/1920 on home + 3 representative workspaces, both themes. VERIFIED (no overflow).
+- **Keyboard (2.1.1/2.4.3):** command palette Ctrl+K opens, input focused, ArrowDown + Enter selects and navigates, Escape closes and focus returns to the trigger. VERIFIED.
+- **Live region (4.1.2):** `#status[role=status]` present; representative controls have accessible names (no missing names found). VERIFIED.
+- **Reduced motion (2.3.3):** `prefers-reduced-motion: reduce` disables all non-essential animation while the signature animation runs without the preference. VERIFIED.
+
+### Contrast corrections (shared components, both themes)
+
+Independently reproduced light-theme dark-on-dark failures caused by hard-coded dark surfaces combined with theme-switched text. Smallest component-level fixes in `src/style.css`:
+
+- `.editor-head` (always-dark `#191919` bar) now uses fixed light foreground for `.editor-title`, `.editor-stats` and `.ghost` buttons (was 1.02–2.84:1 in light theme).
+- `.line-numbers` raised to ≥4.5:1 in both themes (`#8a8a8a` dark, `#6f6f6f` light).
+- Visual/preview `#121212` surfaces made theme-aware (`var(--panel)`).
+- `.bc-sep` breadcrumb separators changed from border-token `--line` to `--muted` and marked `aria-hidden="true"` (decorative).
+  A broad 100-route scan dropped from 34 light / 5 dark failing selectors to 4 light / 2 dark, with the remainder being decorative, brand-accent, or user-configurable preview-canvas samples (DOCUMENTED LIMITATION).
+
+### Responsive, zoom, mobile
+
+- Viewport matrix 320–1920, both themes, no horizontal document overflow; intentional editor/table scrolling preserved. VERIFIED.
+- Browser zoom not automated; only viewport resize performed — actual zoom is a DOCUMENTED LIMITATION. Device-scale-factor not used as a zoom substitute. User zoom not disabled (no `maximum-scale`).
+- Touch targets / mobile nav / dialogs exercised via existing workspace suites at mobile widths. VERIFIED (automated); physical-device touch is a DOCUMENTED LIMITATION.
+
+### Cross-browser
+
+Chromium, Firefox, WebKit: accessibility suite 5/5 each; 18 workspace suites 115/115 (chromium) with Testing/JSON/Date-Time also green in Firefox/WebKit. Playwright WebKit is not physical iOS/Safari — DOCUMENTED LIMITATION.
+
+### Worker lifecycle integration & registry identifiers
+
+- Phase 25B.4 worker-runner tests use **instrumented test doubles** (`FixtureWorker`), not native browser or Node workers; they drive the real production controller. Reported as-is.
+- Registry/metadata id divergence (`password-generator`/`random-token`/`nanoid-generator` vs `password`/`token`/`nanoid`) is an intentional dual namespace: metadata+loader (UI/routing/execution) are consistent and exercised by the 100-route gate and generators suite; no rename, no URL change. VERIFIED (non-blocking).
+
+### Screenshot evidence
+
+Captured (desktop/mobile home dark/light, desktop/mobile workspace dark/light, command palette, keyboard focus, 320px, validation error, env-editor, regex) to `%LOCALAPPDATA%\Temp\kilo\devforge_25b3_scratch\screenshots`. The agent model cannot render images; screenshots require **owner visual review** (DOCUMENTED LIMITATION — no visual-verification claim).
+
+### Verification (agent-executed, PowerShell; raw logs in scratch)
+
+- git diff checks clean; format:check exit 0; npm test 144/144; npm audit 0; build 107 pages; routes 100/100; smoke 16/16; security-vectors 12/12; json-schema 9/9; worker-runner 5/5; timestamp 3/3.
+- 19 dedicated suites (chromium): 120/120 (115 baseline + 5 accessibility). Accessibility 5/5 in Firefox and WebKit.
+
+### Status
+
+Phase 25C **PARTIALLY COMPLETE**: automated a11y/responsive/contrast corrections verified; WCAG conformance NOT claimed (human/screen-reader/zoom/physical-device review still required). Release readiness **NOT YET APPROVED**. Phase 25D not started.

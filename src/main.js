@@ -1248,9 +1248,9 @@ function openTool(t) {
   $('#main').innerHTML = `
 <nav class="breadcrumb-bar" aria-label="Breadcrumb">
   <a class="back" href="/">← Tool directory</a>
-  <span class="bc-sep">/</span>
+  <span class="bc-sep" aria-hidden="true">/</span>
   <span class="bc-cat">${t.category}</span>
-  <span class="bc-sep">/</span>
+  <span class="bc-sep" aria-hidden="true">/</span>
   <span class="bc-cur">${t.name}</span>
 </nav>
 
