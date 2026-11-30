@@ -1,15 +1,15 @@
 /**
  * JWT Signature Verifier Tool
  * Verifies JWT cryptographic signatures locally using Web Crypto.
- * Supports HS256, HS384, HS512 (HMAC symmetric secret) and RS256, RS384, RS512 (RSA-PSS).
+ * Supports HS256, HS384, HS512 (HMAC symmetric secret) and RS256, RS384, RS512 (RSASSA-PKCS1-v1_5).
  * Explicitly rejects alg: 'none', prevents algorithm confusion, and never downloads remote keys.
  */
 
 import {
   verifyHmac,
   parseKeyBytes,
-  importRsaPublicKey,
   getSubtleCrypto,
+  pemToDer,
 } from '../../core/crypto-utils.js';
 import { stringToUtf8Bytes } from '../../core/encoding-utils.js';
 import { base64UrlToBase64 } from '../encoding/base64url.js';
@@ -20,7 +20,7 @@ export const jwtVerifierTool = {
   name: 'JWT Signature Verifier',
   category: 'Security',
   symbol: '✓JWT',
-  desc: 'Verify JWT cryptographic signatures locally (HS256-512, RS256-512) and validate claims.',
+  desc: 'Verify JWT signatures locally (HS256-512, RS256/384/512 RSASSA-PKCS1-v1_5) and validate claims.',
   actions: ['Verify Token'],
   example: JSON.stringify(
     {
@@ -139,15 +139,37 @@ export const jwtVerifierTool = {
         sigBytes,
       );
     } else if (['RS256', 'RS384', 'RS512'].includes(alg)) {
-      // Asymmetric RSA (RS256, RS384, RS512) using the RSA-PSS contract.
+      // Asymmetric RSA (RS256, RS384, RS512) using RSASSA-PKCS1-v1_5 per RFC 7518/JWA.
       const hashMap = { RS256: 'SHA-256', RS384: 'SHA-384', RS512: 'SHA-512' };
       const hashName = hashMap[alg];
-      const saltLengthMap = { 'SHA-256': 32, 'SHA-384': 48, 'SHA-512': 64 };
-      const saltLength = saltLengthMap[hashName] || 32;
-      const pubKey = await importRsaPublicKey(secret, hashName);
       const subtle = getSubtleCrypto();
+      let pubKey;
+      try {
+        if (keyFormat === 'pem' || typeof secret === 'string') {
+          pubKey = await subtle.importKey(
+            'spki',
+            pemToDer(secret),
+            { name: 'RSASSA-PKCS1-v1_5', hash: { name: hashName } },
+            false,
+            ['verify'],
+          );
+        } else {
+          const keyBytes = parseKeyBytes(secret, keyFormat);
+          pubKey = await subtle.importKey(
+            'spki',
+            keyBytes,
+            { name: 'RSASSA-PKCS1-v1_5', hash: { name: hashName } },
+            false,
+            ['verify'],
+          );
+        }
+      } catch {
+        throw new Error(
+          'Invalid RSA public key. Provide an SPKI PEM public key for RS256/384/512 verification.',
+        );
+      }
       signatureValid = await subtle.verify(
-        { name: 'RSA-PSS', saltLength },
+        { name: 'RSASSA-PKCS1-v1_5' },
         pubKey,
         sigBytes,
         signingInputBytes,

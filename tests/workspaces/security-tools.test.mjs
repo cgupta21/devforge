@@ -552,6 +552,34 @@ test('jwt-verifier enforces signatures, claims, expiry and algorithm policy', as
   expect(result.algorithm).toBe('HS512');
   expect(result.valid).toBe(true);
 
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  });
+  const rsHeader = base64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const rsPayload = base64url(
+    JSON.stringify({ sub: 'rsa-user', iss: 'devforge', exp: futureExp }),
+  );
+  const rsSigningInput = `${rsHeader}.${rsPayload}`;
+  const rsSignature = sign(
+    'sha256',
+    Buffer.from(rsSigningInput),
+    privateKey,
+  ).toString('base64url');
+  await token.fill(`${rsSigningInput}.${rsSignature}`);
+  await key.fill(publicKey);
+  await keyFormat.selectOption('PEM (RSA)');
+  await algorithm.selectOption('RS256');
+  await issuer.fill('devforge');
+  await page.locator('#jv-audience').fill('');
+  await page.locator('#jv-run').click();
+  await expect(badge).toHaveText('VERIFIED');
+  result = JSON.parse(await output.inputValue());
+  expect(result.algorithm).toBe('RS256');
+  expect(result.signatureValid).toBe(true);
+  expect(result.valid).toBe(true);
+
   await page.locator('#jv-reset').click();
   expect(await keyFormat.inputValue()).toBe('UTF-8');
   expect(await algorithm.inputValue()).toBe('Auto-detect');
@@ -836,6 +864,40 @@ test('rsa-keygen produces valid, matching RSA-PSS keypairs at 2048 and 3072 bits
   await expect(badge).toBeHidden();
 
   await verifyWorkspaceLayouts(page, 'rsa-keygen', browserName);
+  expect(errors).toEqual([]);
+});
+
+test('rsa-keygen generates a real 4096-bit RSA-PSS keypair in the browser', async (t) => {
+  const { page, errors } = await openWorkspace(t, session, 'rsa-keygen');
+  const size = page.locator('#rk-size');
+  const publicOutput = page.locator('#rk-public');
+  const privateOutput = page.locator('#rk-private');
+  const badge = page.locator('#rk-badge');
+  const status = page.locator('#rk-status');
+
+  const started = Date.now();
+  await size.selectOption('4096');
+  await page.locator('#rk-run').click();
+  await expect(publicOutput).not.toHaveValue('', { timeout: 180000 });
+  await expect(badge).toHaveText('RSA-PSS 4096-bit', { timeout: 180000 });
+  await expect(status).toContainText('4096-bit keypair generated locally', {
+    timeout: 180000,
+  });
+  const durationMs = Date.now() - started;
+
+  const publicPem = await publicOutput.inputValue();
+  const privatePem = await privateOutput.inputValue();
+  assertRsaKeyPair(publicPem, privatePem, 4096);
+
+  const publicKey = createPublicKey(publicPem);
+  const privateKey = createPrivateKey(privatePem);
+  expect(publicKey.asymmetricKeyDetails.modulusLength).toBe(4096);
+  expect(privateKey.asymmetricKeyDetails.modulusLength).toBe(4096);
+  expect(publicPem).toMatch(/^-----BEGIN PUBLIC KEY-----/);
+  expect(privatePem).toMatch(/^-----BEGIN PRIVATE KEY-----/);
+  console.log(
+    `RSA_4096_BROWSER_OK browser=${browserName} durationMs=${durationMs}`,
+  );
   expect(errors).toEqual([]);
 });
 

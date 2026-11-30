@@ -110,9 +110,23 @@ export const rsaSignatureTool = {
     if (inputFormat === 'hex' || /^[0-9a-fA-F]+$/.test(cleanSig)) {
       sigBytes = hexToBytes(cleanSig);
     } else {
-      const cleanB64 = cleanSig.replace(/\s+/g, '');
-      const binary = atob(cleanB64);
-      sigBytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+      try {
+        const cleanB64 = cleanSig.replace(/\s+/g, '');
+        if (
+          !/^[A-Za-z0-9+/]+={0,2}$/.test(cleanB64) ||
+          cleanB64.length % 4 === 1
+        ) {
+          throw new Error('Invalid Base64 signature format.');
+        }
+        const binary = atob(cleanB64);
+        sigBytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+      } catch (err) {
+        throw new Error(
+          err?.message === 'Invalid Base64 signature format.'
+            ? err.message
+            : 'Invalid Base64 signature format.',
+        );
+      }
     }
 
     const pubKey = await importRsaPublicKey(publicKeyPem, hashAlgo);

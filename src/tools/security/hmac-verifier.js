@@ -77,8 +77,20 @@ export const hmacVerifierTool = {
     // Decode signature
     let signatureBytes;
     if (sigFormat === 'base64') {
-      const binary = atob(sigStr.trim().replace(/\s+/g, ''));
-      signatureBytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+      try {
+        const clean = sigStr.trim().replace(/\s+/g, '');
+        if (!/^[A-Za-z0-9+/]+={0,2}$/.test(clean) || clean.length % 4 === 1) {
+          throw new Error('Invalid Base64 signature format.');
+        }
+        const binary = atob(clean);
+        signatureBytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+      } catch (err) {
+        throw new Error(
+          err?.message === 'Invalid Base64 signature format.'
+            ? err.message
+            : 'Invalid Base64 signature format.',
+        );
+      }
     } else {
       signatureBytes = hexToBytes(sigStr);
     }

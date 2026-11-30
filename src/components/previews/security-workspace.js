@@ -887,7 +887,7 @@ function mountHmacVerifier(container, tool) {
   const wrapper = mountShell(container, tool, {
     className: 'hmac-verifier-workspace',
     notice:
-      'Verification uses timing-safe Web Crypto comparison. A valid result confirms the message, key and signature agree.',
+      'Verification uses Web Crypto comparison and returns explicit authentic or invalid status. A valid result confirms the message, key, and signature agree.',
     controlsHtml: `${fieldHtml({
       id: 'hv-message',
       label: 'Message',
@@ -1121,7 +1121,7 @@ function mountJwtVerifier(container, tool) {
   const wrapper = mountShell(container, tool, {
     className: 'jwt-verifier-workspace',
     notice:
-      'Signature verification uses HS256/384/512 or RS256/384/512 with a local key. The unsecured "none" algorithm is rejected, and algorithm confusion is blocked.',
+      'Signature verification uses HS256/384/512 or RS256/384/512 (RSASSA-PKCS1-v1_5) with a local key. The unsecured "none" algorithm is rejected, and algorithm confusion is blocked.',
     controlsHtml: `${fieldHtml({
       id: 'jv-token',
       label: 'Compact JWT token',

@@ -41,14 +41,13 @@ import { rsaSignatureTool } from '../src/tools/security/rsa-signature.js';
 
 const base64url = (value) => Buffer.from(value).toString('base64url');
 
-function buildJwt(header, payload, privateKey, { hash, saltLength }) {
+function buildRsJwt(header, payload, privateKey, hash) {
   const signingInput = `${base64url(JSON.stringify(header))}.${base64url(
     JSON.stringify(payload),
   )}`;
   const signature = sign(hash, Buffer.from(signingInput), {
     key: privateKey,
-    padding: constants.RSA_PKCS1_PSS_PADDING,
-    saltLength,
+    padding: constants.RSA_PKCS1_PADDING,
   });
   return `${signingInput}.${signature.toString('base64url')}`;
 }
@@ -172,6 +171,14 @@ test('File Checksum matches independent digests and verification states', async 
   assert.equal(
     binaryResult.checksum,
     createHash('sha256').update(binary).digest('hex'),
+  );
+
+  await assert.rejects(
+    fileChecksumTool.run(content, 'Calculate Checksum', {
+      algorithm: 'SHA-256',
+      expectedChecksum: 'not-hex',
+    }),
+    /Invalid expected checksum format/i,
   );
 
   await assert.rejects(
@@ -321,6 +328,17 @@ test('HMAC Verifier accepts independent signatures and rejects tampering', async
   await assert.rejects(
     hmacVerifierTool.run(message, 'Verify HMAC', {
       secretKey: secret,
+      signature: '!!not-base64!!',
+      signatureFormat: 'base64',
+      keyFormat: 'utf8',
+      algorithm: 'SHA-256',
+    }),
+    /Invalid Base64 signature format/i,
+  );
+
+  await assert.rejects(
+    hmacVerifierTool.run(message, 'Verify HMAC', {
+      secretKey: secret,
       signature: '',
     }),
     /Both secretKey and signature are required/i,
@@ -367,7 +385,7 @@ test('JWT Decoder matches an independently constructed token and never claims ve
   assert.throws(() => jwtDecoderTool.run('', 'Decode JWT'), /Input is empty/i);
 });
 
-test('JWT Verifier matches independent HS256/384/512 and RSA-PSS signatures', async () => {
+test('JWT Verifier matches independent HS256/384/512 and RS256/384/512 RSASSA-PKCS1-v1_5 signatures', async () => {
   const secret = 'independent-jwt-secret';
   for (const [alg, digest] of [
     ['HS256', 'sha256'],
@@ -460,16 +478,16 @@ test('JWT Verifier matches independent HS256/384/512 and RSA-PSS signatures', as
     publicKeyEncoding: { type: 'spki', format: 'pem' },
     privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
   });
-  for (const [alg, hash, saltLength] of [
-    ['RS256', 'sha256', 32],
-    ['RS384', 'sha384', 48],
-    ['RS512', 'sha512', 64],
+  for (const [alg, hash] of [
+    ['RS256', 'sha256'],
+    ['RS384', 'sha384'],
+    ['RS512', 'sha512'],
   ]) {
-    const token = buildJwt(
+    const token = buildRsJwt(
       { alg, typ: 'JWT' },
       { sub: 'rsa-user' },
       privateKey,
-      { hash, saltLength },
+      hash,
     );
     const result = JSON.parse(
       await jwtVerifierTool.run(token, 'Verify Token', {
@@ -481,6 +499,28 @@ test('JWT Verifier matches independent HS256/384/512 and RSA-PSS signatures', as
     assert.equal(result.valid, true, alg);
     assert.equal(result.signatureValid, true, alg);
   }
+
+  // RSASSA-PSS signatures must NOT be accepted for RS256/384/512 (RFC 7518).
+  const pssToken = (() => {
+    const signingInput = `${base64url(
+      JSON.stringify({ alg: 'RS256', typ: 'JWT' }),
+    )}.${base64url(JSON.stringify({ sub: 'rsa-user' }))}`;
+    const signature = sign('sha256', Buffer.from(signingInput), {
+      key: privateKey,
+      padding: constants.RSA_PKCS1_PSS_PADDING,
+      saltLength: 32,
+    });
+    return `${signingInput}.${signature.toString('base64url')}`;
+  })();
+  const pssResult = JSON.parse(
+    await jwtVerifierTool.run(pssToken, 'Verify Token', {
+      publicKey,
+      keyFormat: 'pem',
+      algorithm: 'RS256',
+    }),
+  );
+  assert.equal(pssResult.signatureValid, false);
+  assert.equal(pssResult.valid, false);
 });
 
 test('AES-256-GCM encrypts with independent decryption and authenticates failures', async () => {
@@ -754,6 +794,15 @@ test('RSA-PSS signatures interoperate with node:crypto in both directions', asyn
       hashAlgorithm: 'SHA-256',
     }),
     /Private key \(PKCS#8 PEM format\) is required/i,
+  );
+  await assert.rejects(
+    rsaSignatureTool.run('message', 'Verify Signature', {
+      publicKey: publicPem,
+      signature: '!!not-base64!!',
+      hashAlgorithm: 'SHA-256',
+      inputFormat: 'base64',
+    }),
+    /Invalid Base64 signature format/i,
   );
   await assert.rejects(
     rsaSignatureTool.run('message', 'Verify Signature', {

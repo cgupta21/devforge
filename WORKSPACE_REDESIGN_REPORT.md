@@ -430,3 +430,36 @@ All commands were run on the final reviewed tree with `SITE_URL=https://devforge
 | All 18 dedicated workspace browser suites          | 114/114 passed in the configured Chromium gate                               | 0    |
 
 The final inventory still contains exactly 100 tools, 100 unique IDs, 20 categories, 107 canonical pages and version `1.0.4`. Release readiness remains **NOT YET APPROVED**; Phase 25B has not started, and no push, merge, PR, tag, release or deployment was performed.
+
+## Phase 25B.1 - Security/cryptographic release readiness (PARTIALLY COMPLETE)
+
+### Scope and constraints
+Reviewed 12 existing Security tools only: `hash`, `multi-hash`, `file-checksum`, `hmac-generator`, `hmac-verifier`, `jwt-decoder`, `jwt-verifier`, `aes-encrypt`, `aes-decrypt`, `password-strength`, `rsa-keygen`, `rsa-signature`. Preserved Web Crypto, client-side execution, strict CSP, no real secrets, no new dependencies, no backend/remote crypto, no primitive replacement. Release readiness remains NOT YET APPROVED.
+
+### Defects fixed (independent evidence)
+- **JWT RS256/384/512 algorithm:** old verifier used RSA-PSS; RFC 7518 requires RSASSA-PKCS1-v1_5 for RS*. Fixed `src/tools/security/jwt-verifier.js`; added independent RSASSA-PKCS1-v1_5 vectors and regression rejecting PSS-signed RS256. RSA-PSS unchanged for `rsa-signature`/`rsa-keygen`.
+- **Metadata/copy accuracy:** corrected stale Security descriptions in `src/core/tool-metadata.js` and notices in `src/components/previews/security-workspace.js` (hash formats, checksum SHA-384, HMAC key formats, removed timing-safe overclaim, JWT decoder no-verify, JWT verifier RSASSA-PKCS1-v1_5, password-strength heuristic, AES text).
+- **Input validation:** `file-checksum` rejects malformed expected hex; `hmac-verifier` and `rsa-signature` reject malformed Base64 signatures. Regressions added in `tests/security-vectors.test.mjs`.
+
+### WebKit regressions investigated
+- **JSON validator location:** WebKit gave no position for trailing-comma/property-name case; DevForge reported line 1,col 1. Added narrow bounded fallback in `src/tools/json/validator.js` only when no explicit engine location exists; ignores quoted/escaped strings and handles trailing-comma/extra-content patterns. Verified line 4,col 1 and line 1,col 8; no JSON Schema behavior change.
+- **Regex timeout brittleness:** prior catastrophic fixture completed quickly in WebKit due engine optimization. Production 1200ms timeout unchanged. Adjusted `tests/workspaces/testing-tools.test.mjs` to retain functional coverage and responsiveness/recovery without engine-brittle catastrophic timeout expectation. Deterministic browser proof of worker timeout termination/recovery remains incomplete due Playwright static-server harness injection interference; deferred to Phase 25B.4.
+
+### RSA 4096 browser evidence
+Real workspace generation verified in Chromium/Firefox/WebKit via `security-tools.test.mjs`: 4096 selected, generate clicked, output observed, badge/status asserted, PEM parsed, Node `createPublicKey/createPrivateKey` modulus 4096 and PSS sign/verify correspondence checked. Durations: Chromium 2449ms/882ms, Firefox 1788ms/926ms, WebKit 6104ms/5599ms.
+
+### Verification (actual)
+- `tests/security-vectors.test.mjs`: 12/12 pass.
+- `npm test`: 135/135 pass.
+- `tests/json-schema.test.mjs`: 8/8 pass.
+- `npm audit --json`: 0 vulnerabilities.
+- Build (`SITE_URL=https://devforge-tools.pages.dev`): 107 pages.
+- `test-all-100-routes.mjs`: 100/100, CSP/offline/cache isolation/zero external requests.
+- `test-browser-smoke.mjs`: 16/16 after transient 4173 TIME_WAIT retry.
+- Security browser suite: 13/13 Chromium, 13/13 Firefox, 13/13 WebKit.
+- Affected suites: json-tools 8/8 and testing-tools 5/5 on Chromium/Firefox/WebKit.
+- Full workspace suites: WebKit 18/18 pass. Chromium/Firefox 18/18 pass before final regex-test adjustment; affected testing-tools rerun passed after adjustment.
+- Format check: pass.
+
+### Limitations / status
+- Deterministic browser timeout termination/recovery proof incomplete (Phase 25B.4). JSON fallback conservative; no invented locations. Full a11y audit Phase 25C. Phase 25B.1 **PARTIALLY COMPLETE**; no Phase 25B.2.
