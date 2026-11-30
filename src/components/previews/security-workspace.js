@@ -63,7 +63,7 @@ export function isSecurityTool(toolId) {
   return SECURITY_TOOL_IDS.includes(toolId);
 }
 
-function escapeHtml(value) {
+export function escapeHtml(value) {
   return String(value).replace(
     /[&<>"']/g,
     (character) =>
@@ -77,7 +77,7 @@ function escapeHtml(value) {
   );
 }
 
-function fieldHtml({
+export function fieldHtml({
   id,
   label,
   type = 'text',
@@ -114,7 +114,7 @@ function fieldHtml({
   </div>`;
 }
 
-function secretFieldHtml({
+export function secretFieldHtml({
   id,
   label,
   placeholder = '',
@@ -131,7 +131,7 @@ function secretFieldHtml({
   </div>`;
 }
 
-function selectFieldHtml({ id, label, choices, selected, hint = '' }) {
+export function selectFieldHtml({ id, label, choices, selected, hint = '' }) {
   const options = choices
     .map((choice) => {
       const value = typeof choice === 'string' ? choice : choice.value;
@@ -146,11 +146,11 @@ function selectFieldHtml({ id, label, choices, selected, hint = '' }) {
   </div>`;
 }
 
-function noticeHtml(text, tone = 'info') {
+export function noticeHtml(text, tone = 'info') {
   return `<div class="sec-notice ${tone === 'warn' ? 'is-warn' : ''}" role="note">${text}</div>`;
 }
 
-function outputPanelHtml(prefix, ariaLabel, rows = 12) {
+export function outputPanelHtml(prefix, ariaLabel, rows = 12) {
   return `<div class="sec-output-head">
       <span class="sec-output-title">OUTPUT</span>
       <span class="sec-badge" id="${prefix}-badge" hidden></span>
@@ -165,18 +165,25 @@ function outputPanelHtml(prefix, ariaLabel, rows = 12) {
     <p class="sec-status qr-status" id="${prefix}-status" role="status" aria-live="polite">Ready</p>`;
 }
 
-function mountShell(
+export function mountShell(
   container,
   tool,
-  { className, notice, controlsHtml, previewHtml },
+  {
+    className,
+    notice,
+    controlsHtml,
+    previewHtml,
+    kicker = 'SECURITY / LOCAL PRECISION',
+    workspaceClass = 'security-workspace',
+  },
 ) {
   container.innerHTML = '';
   container.style.display = 'block';
   const wrapper = document.createElement('div');
-  wrapper.className = `visual-tool-workspace security-workspace ${className}`;
+  wrapper.className = `visual-tool-workspace ${workspaceClass} ${className}`;
   wrapper.innerHTML = `<div class="visual-controls-col sec-controls">
       <div class="sec-heading">
-        <span class="sec-kicker">SECURITY / LOCAL PRECISION</span>
+        <span class="sec-kicker">${kicker}</span>
         <h2>${escapeHtml(tool.name)}</h2>
       </div>
       ${notice ? noticeHtml(notice) : ''}
@@ -189,14 +196,14 @@ function mountShell(
   return wrapper;
 }
 
-function setStatus(element, text, state = 'idle') {
+export function setStatus(element, text, state = 'idle') {
   if (!element) return;
   element.textContent = text;
   element.classList.toggle('is-success', state === 'success');
   element.classList.toggle('is-error', state === 'error');
 }
 
-function setBadge(element, text, tone = 'neutral') {
+export function setBadge(element, text, tone = 'neutral') {
   if (!element) return;
   element.hidden = !text;
   element.textContent = text;
@@ -205,7 +212,7 @@ function setBadge(element, text, tone = 'neutral') {
   }`;
 }
 
-function wireSecretToggles(root) {
+export function wireSecretToggles(root) {
   root.querySelectorAll('.sec-toggle').forEach((button) => {
     button.addEventListener('click', () => {
       const input = root.querySelector(`#${button.dataset.target}`);
@@ -266,7 +273,7 @@ function startWorker(toolId, input, action, options) {
   };
 }
 
-function createRunner({
+export function createRunner({
   root,
   toolId,
   opType,
@@ -318,7 +325,7 @@ function createRunner({
   return { run, cancel };
 }
 
-function bindOutputActions(
+export function bindOutputActions(
   root,
   prefix,
   { getValue, filename, mime, onClear, onReset },
@@ -382,7 +389,7 @@ function bindOutputActions(
   };
 }
 
-function wireInvalidation(root, controls, invalidate) {
+export function wireInvalidation(root, controls, invalidate) {
   const cancelAndInvalidate = () => {
     runners.get(root)?.cancel();
     invalidate();
@@ -394,11 +401,11 @@ function wireInvalidation(root, controls, invalidate) {
   }
 }
 
-function resultTextarea(root, prefix) {
+export function resultTextarea(root, prefix) {
   return root.querySelector(`#${prefix}-output`);
 }
 
-function setResult(output, value) {
+export function setResult(output, value) {
   output.value = value;
 }
 

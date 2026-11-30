@@ -18,6 +18,10 @@ import {
   mountSecurityTool,
 } from './components/previews/security-workspace.js';
 import {
+  isDevOpsTool,
+  mountDevOpsTool,
+} from './components/previews/devops-workspace.js';
+import {
   formatBytes,
   copyToClipboard,
   downloadFile,
@@ -1086,8 +1090,10 @@ function openTool(t) {
 
   const isFav = favorites.includes(t.id);
   const usesSecurityWorkspace = isSecurityTool(t.id);
+  const usesDevOpsWorkspace = isDevOpsTool(t.id);
   const usesDedicatedWorkspace =
     usesSecurityWorkspace ||
+    usesDevOpsWorkspace ||
     [
       'qr-generator',
       'password',
@@ -1351,6 +1357,11 @@ ${
 
   if (usesSecurityWorkspace) {
     mountSecurityTool($('#interactive-container'), t);
+    return;
+  }
+
+  if (usesDevOpsWorkspace) {
+    mountDevOpsTool($('#interactive-container'), t);
     return;
   }
 

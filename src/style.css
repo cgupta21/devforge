@@ -4143,6 +4143,192 @@ footer {
   }
 }
 
+/* ==========================================================================
+   Phase 24: DevOps Workspaces
+   ========================================================================== */
+.devops-workspace {
+  align-items: start;
+}
+
+.devops-file-label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  cursor: pointer;
+}
+
+.devops-var-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+}
+
+.devops-var-panel[hidden] {
+  display: none;
+}
+
+.devops-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.devops-panel-actions {
+  justify-content: flex-start;
+}
+
+.devops-toggle {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+.devops-var-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 360px;
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.devops-var-row {
+  display: grid;
+  grid-template-columns: minmax(130px, 0.8fr) minmax(0, 1.4fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.devops-var-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.devops-var-row label span {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.devops-var-row input {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono, Consolas, monospace);
+  font-size: 12px;
+}
+
+.devops-var-row input:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: 2px;
+}
+
+.devops-remove {
+  min-height: 40px;
+}
+
+.devops-comment-row {
+  margin: 0;
+  padding: 4px 0 4px 10px;
+  border-left: 2px solid var(--line);
+  color: var(--muted);
+  font-family: var(--font-mono, Consolas, monospace);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.devops-invalid-row {
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--bright);
+  border-radius: var(--radius-sm);
+  background: rgba(163, 28, 27, 0.12);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.devops-empty {
+  margin: 0;
+}
+
+.devops-masked-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.devops-masked-preview {
+  margin: 0;
+  max-height: 180px;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono, Consolas, monospace);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.devops-git-params {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.light .devops-var-panel {
+  background: #f5f5f5;
+}
+
+.light .devops-var-row input,
+.light .devops-masked-preview {
+  background: #ffffff;
+  color: #171717;
+}
+
+@media (max-width: 860px) {
+  .devops-workspace {
+    grid-template-columns: 1fr;
+    padding: 12px;
+  }
+
+  .devops-var-rows {
+    max-height: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .devops-var-row {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+  }
+
+  .devops-remove {
+    width: 100%;
+  }
+}
+
 /* JSON workspace secondary document */
 .json-secondary-field {
   display: flex;

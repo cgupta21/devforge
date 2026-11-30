@@ -2747,6 +2747,145 @@ test('Tool 100: Git Command Builder (workflows, safe recipes, destructive warnin
   assert.ok(destructiveWf.includes('git reset --hard'));
 });
 
+test('DevOps repair: .env parser preserves fixtures, line endings and literal expressions', () => {
+  const source = [
+    '# fixture',
+    'APP_NAME=DevForge',
+    'APP_PORT=3000',
+    'EMPTY_VALUE=',
+    'LEADING_ZERO=00123',
+    'BOOLEAN_TEXT=false',
+    'QUOTED_VALUE="hello world"',
+    "SINGLE_QUOTED='hello world'",
+    'EQUALS_VALUE=a=b=c',
+    'UNICODE_VALUE="नमस्ते 🌍"',
+    'INLINE=value # note',
+    'HASH_VALUE=abc#def',
+  ].join('\n');
+  assert.equal(run('env-editor', source, 'Format & Validate'), source);
+
+  assert.equal(
+    run('env-editor', '\uFEFFA=1\r\nB=2\r\n', 'Format & Validate'),
+    'A=1\nB=2\n',
+  );
+  const literal = run(
+    'env-editor',
+    'A=${APP_NAME}\nB=$APP_NAME\nC=$(echo example)\nD=`id`',
+    'Format & Validate',
+  );
+  assert.equal(
+    literal,
+    'A=${APP_NAME}\nB=$APP_NAME\nC=$(echo example)\nD=`id`',
+  );
+  assert.equal(
+    run('env-editor', 'A="l1\nl2"', 'Format & Validate'),
+    'A="l1\\nl2"',
+  );
+  assert.equal(
+    run('env-editor', 'A="a # b" # note', 'Format & Validate'),
+    'A="a # b" # note',
+  );
+
+  const duplicates = JSON.parse(
+    run('env-editor', 'PORT=3000\nPORT=8080', 'Format & Validate', {
+      actionType: 'Convert to JSON',
+    }),
+  );
+  assert.equal(duplicates.PORT, '8080');
+
+  const invalid = run(
+    'env-editor',
+    'GOOD=1\n1BAD=no\nNOTICE=ok',
+    'Format & Validate',
+  );
+  assert.ok(
+    invalid.includes('# [DevForge Warning: Invalid .env lines preserved'),
+  );
+  assert.ok(invalid.includes('1BAD=no'));
+  assert.throws(
+    () =>
+      run('env-editor', 'GOOD=1\n1BAD=no', 'Format & Validate', {
+        actionType: 'Convert to JSON',
+      }),
+    /Invalid \.env content/,
+  );
+  assert.throws(() => run('env-editor', '   '));
+});
+
+test('DevOps repair: Git builder quotes arguments safely and rejects invalid refs', () => {
+  const output = run('git-command-builder', '', 'Generate Commands', {
+    workflow: 'Create & Push New Feature Branch',
+    branchName: 'feature/example',
+    commitMessage: "It's café & $HOME",
+    pathspec: 'src/main file.js',
+    remote: 'upstream',
+  });
+  assert.equal(
+    output,
+    [
+      '# Git Workflow: Create & Push New Feature Branch',
+      '# Classification: Remote modification',
+      '# Safe workflow (does not destroy uncommitted history)',
+      '# Generated for POSIX shells (bash/zsh). cmd.exe is not supported.',
+      '',
+      'git checkout -b feature/example',
+      "git add -- 'src/main file.js'",
+      "git commit -m 'It'\\''s café & $HOME'",
+      'git push -u upstream feature/example',
+    ].join('\n'),
+  );
+
+  const powershell = run('git-command-builder', '', 'Generate Commands', {
+    workflow: 'Stash Work & Pull Latest',
+    shell: 'PowerShell',
+    stashMessage: "It's done",
+  });
+  assert.ok(powershell.includes("git stash save 'It''s done'"));
+  assert.ok(powershell.includes('git pull --rebase origin main'));
+
+  assert.throws(
+    () =>
+      run('git-command-builder', '', 'Generate Commands', {
+        workflow: 'Create & Push New Feature Branch',
+        branchName: 'bad branch',
+      }),
+    /not a valid Git branch name/,
+  );
+  assert.throws(
+    () =>
+      run('git-command-builder', '', 'Generate Commands', {
+        workflow: 'Create & Push New Feature Branch',
+        commitMessage: '',
+      }),
+    /Commit message cannot be empty/,
+  );
+  assert.throws(
+    () =>
+      run('git-command-builder', '', 'Generate Commands', {
+        workflow: 'Create & Push New Feature Branch',
+        pathspec: '',
+      }),
+    /Files to stage cannot be empty/,
+  );
+  assert.throws(
+    () =>
+      run('git-command-builder', '', 'Generate Commands', {
+        workflow: 'Hard Reset to Remote Main',
+        remote: 'bad remote',
+      }),
+    /Remote name is not valid/,
+  );
+
+  const reset = run('git-command-builder', '', 'Generate Commands', {
+    workflow: 'Hard Reset to Remote Main',
+    remote: 'upstream',
+    baseBranch: 'release/1.0',
+  });
+  assert.ok(reset.includes('git fetch upstream'));
+  assert.ok(reset.includes('git reset --hard upstream/release/1.0'));
+  assert.ok(reset.includes('Safer alternative'));
+});
+
 test('Networking repair: HTTP Request Builder Basic auth parity and UTF-8', () => {
   const config = {
     url: 'https://api.devforge.local/v1/items',
