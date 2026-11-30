@@ -236,10 +236,10 @@ const CONVERSION_OPTIONS = {
     },
     {
       id: 'sanitize',
-      label: 'Prevent Formula Injection',
+      label: 'Prevent Spreadsheet Formula Injection',
       type: 'checkbox',
       default: true,
-      hint: "Prepends ' to cells starting with =, +, -, @ to prevent spreadsheet command execution.",
+      hint: 'Prefixes formula-triggering CSV cells with a single quote for spreadsheet-safe exports. Plain numeric literals such as -1 are preserved. Raw/unsanitized CSV is not spreadsheet-safe.',
     },
     {
       id: 'flatten',

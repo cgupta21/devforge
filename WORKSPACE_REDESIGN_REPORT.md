@@ -434,21 +434,26 @@ The final inventory still contains exactly 100 tools, 100 unique IDs, 20 categor
 ## Phase 25B.1 - Security/cryptographic release readiness (PARTIALLY COMPLETE)
 
 ### Scope and constraints
+
 Reviewed 12 existing Security tools only: `hash`, `multi-hash`, `file-checksum`, `hmac-generator`, `hmac-verifier`, `jwt-decoder`, `jwt-verifier`, `aes-encrypt`, `aes-decrypt`, `password-strength`, `rsa-keygen`, `rsa-signature`. Preserved Web Crypto, client-side execution, strict CSP, no real secrets, no new dependencies, no backend/remote crypto, no primitive replacement. Release readiness remains NOT YET APPROVED.
 
 ### Defects fixed (independent evidence)
+
 - **JWT RS256/384/512 algorithm:** old verifier used RSA-PSS; RFC 7518 requires RSASSA-PKCS1-v1_5 for RS*. Fixed `src/tools/security/jwt-verifier.js`; added independent RSASSA-PKCS1-v1_5 vectors and regression rejecting PSS-signed RS256. RSA-PSS unchanged for `rsa-signature`/`rsa-keygen`.
 - **Metadata/copy accuracy:** corrected stale Security descriptions in `src/core/tool-metadata.js` and notices in `src/components/previews/security-workspace.js` (hash formats, checksum SHA-384, HMAC key formats, removed timing-safe overclaim, JWT decoder no-verify, JWT verifier RSASSA-PKCS1-v1_5, password-strength heuristic, AES text).
 - **Input validation:** `file-checksum` rejects malformed expected hex; `hmac-verifier` and `rsa-signature` reject malformed Base64 signatures. Regressions added in `tests/security-vectors.test.mjs`.
 
 ### WebKit regressions investigated
+
 - **JSON validator location:** WebKit gave no position for trailing-comma/property-name case; DevForge reported line 1,col 1. Added narrow bounded fallback in `src/tools/json/validator.js` only when no explicit engine location exists; ignores quoted/escaped strings and handles trailing-comma/extra-content patterns. Verified line 4,col 1 and line 1,col 8; no JSON Schema behavior change.
 - **Regex timeout brittleness:** prior catastrophic fixture completed quickly in WebKit due engine optimization. Production 1200ms timeout unchanged. Adjusted `tests/workspaces/testing-tools.test.mjs` to retain functional coverage and responsiveness/recovery without engine-brittle catastrophic timeout expectation. Deterministic browser proof of worker timeout termination/recovery remains incomplete due Playwright static-server harness injection interference; deferred to Phase 25B.4.
 
 ### RSA 4096 browser evidence
+
 Real workspace generation verified in Chromium/Firefox/WebKit via `security-tools.test.mjs`: 4096 selected, generate clicked, output observed, badge/status asserted, PEM parsed, Node `createPublicKey/createPrivateKey` modulus 4096 and PSS sign/verify correspondence checked. Durations: Chromium 2449ms/882ms, Firefox 1788ms/926ms, WebKit 6104ms/5599ms.
 
 ### Verification (actual)
+
 - `tests/security-vectors.test.mjs`: 12/12 pass.
 - `npm test`: 135/135 pass.
 - `tests/json-schema.test.mjs`: 8/8 pass.
@@ -462,4 +467,54 @@ Real workspace generation verified in Chromium/Firefox/WebKit via `security-tool
 - Format check: pass.
 
 ### Limitations / status
+
 - Deterministic browser timeout termination/recovery proof incomplete (Phase 25B.4). JSON fallback conservative; no invented locations. Full a11y audit Phase 25C. Phase 25B.1 **PARTIALLY COMPLETE**; no Phase 25B.2.
+
+## Phase 25B.2 - Data Conversion Integrity and Parser Safety (COMPLETE)
+
+### 1. Scope & Objective
+
+Phase 25B.2 focused strictly on release-readiness review of parser correctness, data integrity, and safe local processing across the nine existing Data Conversion, CSV, and YAML tools on `feature/workspace-redesign`:
+
+- `json-to-csv` (JSON to CSV)
+- `csv-to-json` (CSV to JSON)
+- `json-to-yaml` (JSON to YAML)
+- `yaml-to-json` (YAML to JSON)
+- `json-to-xml` (JSON to XML)
+- `xml-to-json` (XML to JSON)
+- `number-base` (Number Base Converter)
+- `csv-viewer` (CSV Viewer)
+- `yaml-formatter` (YAML Formatter)
+
+### 2. Defects Identified & Corrected
+
+1. **XML Predefined Entities & Numeric References (`xml-to-json`)**:
+   - _Previous state_: Fast-xml-parser had entity processing disabled globally, causing predefined XML entities like `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;` and numeric character references (e.g. `&#65;`, `&#x42;`, `&#x1F600;`) to remain literal rather than decoding to semantic values.
+   - _Correction_: Enabled entity processing strictly scoped to XML predefined entities and numeric character references. DTDs, external entities, and DOCTYPE declarations remain strictly rejected fail-closed. CDATA sections are preserved without decoding.
+2. **XML Key Sanitization & Collision Prevention (`json-to-xml`)**:
+   - _Previous state_: Distinct JSON object keys that sanitize to the same XML tag name (e.g. `"a b"` and `"a_b"`) could silently overwrite properties.
+   - _Correction_: Added explicit collision detection at every tree depth. Any colliding mapped element name throws an explicit error indicating both conflicting keys and their path, preventing silent data loss.
+3. **CSV Formula Injection vs. Plain Numeric Literals (`json-to-csv`, `csv-to-json`, `csv-viewer`)**:
+   - _Previous state_: Formula sanitization prefixed any string starting with `+` or `-`, inappropriately mutating plain numeric literals such as `-1` or `+2.5` to `'-1` in CSV outputs.
+   - _Correction_: Refined `sanitizeCsvCell` in `src/core/validation.js` to preserve valid integer/floating-point numeric literals (including scientific notation) while prepending `'` to formula triggers (`=`, `+`, `-`, `@`, tab, CR) and expressions (e.g. `-2+2`). Filtered table export in CSV Viewer preserves raw values for data fidelity.
+4. **YAML Core Schema & Merge Key Safety (`yaml-to-json`, `yaml-formatter`)**:
+   - _Previous state_: Unknown/custom tags or YAML 1.1 merge keys (`<<`) could produce misleading AST or literal preservation under Core schema.
+   - _Correction_: `yaml-to-json` and `yaml-formatter` enforce safe Core schema parsing, explicitly reject unknown/custom tags, bounded alias expansion (`maxAliasCount: 100`), and reject unsupported merge keys (`<<`) with actionable guidance.
+
+### 3. Verification & Regressions
+
+- `npm test`: 135/135 tests passing (100% pass rate).
+- `npm run format:check`: exit 0.
+- `npm audit`: 0 vulnerabilities.
+- `npm run build`: 107 canonical SEO pages generated, exit 0.
+- `node test-all-100-routes.mjs`: 100/100 routes verified with zero external requests and full CSP compliance.
+- `node test-browser-smoke.mjs`: 16/16 browser smoke checks verified.
+- Dedicated workspace suites (`data-conversion-tools.test.mjs` & `csv-yaml-tools.test.mjs`):
+  - Chromium: Passed (7 conversion checks, 2 CSV/YAML checks).
+  - Firefox: Passed (7 conversion checks, 2 CSV/YAML checks).
+  - WebKit: Passed (7 conversion checks, 2 CSV/YAML checks).
+- Full 18-suite workspace boundary: 18/18 suites passed with 115 total workspace checks.
+
+### 4. Status
+
+Phase 25B.2 is **COMPLETE**. All 100 tools preserved, 20 categories preserved, 107 SEO pages preserved, version `v1.0.4`. Paused for owner review before Phase 25B.3.

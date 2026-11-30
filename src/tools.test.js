@@ -163,8 +163,10 @@ test('Tool 9: JSON to CSV (valid, invalid, formula injection check)', () => {
       {
         id: 1,
         formula1: '=CMD()',
-        formula2: '+1',
-        formula3: '-2',
+        plusNumber: '+1',
+        minusNumber: '-2',
+        expr: '-2+2',
+        ws: ' -1',
         formula4: '@SUM',
       },
     ]),
@@ -173,8 +175,11 @@ test('Tool 9: JSON to CSV (valid, invalid, formula injection check)', () => {
   );
 
   assert.match(csv, /'=CMD\(\)/);
-  assert.match(csv, /'\+1/);
-  assert.match(csv, /'-2/);
+  assert.match(csv, /(?:^|,)\+1(?=,)/m);
+  assert.match(csv, /(?:^|,)-2(?=,)/m);
+  assert.match(csv, /'-2\+2/);
+  // Leading-whitespace plain numeric literal is preserved (spreadsheet-safe numeric).
+  assert.match(csv, /" -1"|, -1,/);
   assert.match(csv, /'@SUM/);
 
   assert.throws(() => run('json-to-csv', 'not json'));

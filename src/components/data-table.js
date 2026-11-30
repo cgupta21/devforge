@@ -158,6 +158,9 @@ export function renderDataTable(container, rawCsvText, selectedDelimiter = '') {
     const csvStr = Papa.unparse(filteredData, {
       delimiter: parsed.meta.delimiter || ',',
     });
+    // Export preserves the table's raw values for data fidelity. Formula-like
+    // cells are not spreadsheet-sanitized here; users importing into spreadsheet
+    // software should review untrusted data.
     downloadFile('devforge-filtered.csv', csvStr, 'text/csv');
   };
 

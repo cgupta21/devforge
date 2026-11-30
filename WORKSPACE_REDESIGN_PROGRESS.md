@@ -299,3 +299,23 @@ Independent Node fixtures (`tests/json-schema.test.mjs`, 8 tests) and the real-b
 - WebKit regressions investigated: JSON validator had incorrect line/col fallback on WebKit for trailing-comma/property-name cases; narrow bounded fallback added in `src/tools/json/validator.js` (no JSON Schema changes), verified line 4,col 1 and line 1,col 8 cases. Regex timeout test was engine-brittle because WebKit optimized prior catastrophic fixture; test adjusted to keep functional coverage and responsiveness/recovery while preserving 1200ms production timeout. Deterministic browser proof of worker timeout termination/recovery remains incomplete (harness injection interfered with static-server Playwright context) - deferred to Phase 25B.4.
 - Verification: security-vectors 12/12; npm test 135/135; json-schema 8/8; npm audit 0 vulns; build 107 pages; routes 100/100; smoke 16/16 after transient port retry; security browser suite 13/13 Chromium/Firefox/WebKit; affected json-tools/testing-tools 8/8 and 5/5 on Chromium/Firefox/WebKit; full WebKit 18/18 workspace suites pass. Chromium/Firefox full 18/18 were green before final regex-test adjustment; affected testing-tools rerun passed after adjustment.
 - Status: PARTIALLY COMPLETE. Release readiness NOT YET APPROVED. No Phase 25B.2 started.
+
+## Phase 25B.2 - Data Conversion Integrity and Parser Safety (COMPLETE)
+
+- Scope: 9 existing Data Conversion, CSV, and YAML tools reviewed on `feature/workspace-redesign` (`json-to-csv`, `csv-to-json`, `json-to-yaml`, `yaml-to-json`, `json-to-xml`, `xml-to-json`, `number-base`, `csv-viewer`, `yaml-formatter`). No workspace redesign; parser correctness and data safety review only.
+- Starting checkpoint: `7e8ece9dbad646c066b5616a3418f2042b1c8f8f`; `main`/`origin/main` unchanged at `5cd92a880a64f8e911dd3b2fffde78e2f084100c`; version `1.0.4`. Exactly 100 tools, 20 categories, 107 canonical SEO pages.
+- XML Predefined Entities & Decodings: `xml-to-json` enables safe entity processing restricted to the 5 XML predefined entities (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`) and numeric character references (`&#65;`, `&#x42;`, `&#x1F600;`). External DTDs, parameter entities, and DOCTYPE declarations remain rejected. CDATA sections are preserved without decoding.
+- XML Key Sanitization & Collision Prevention: `json-to-xml` sanitizes object property names and explicitly detects and rejects key collisions (e.g. distinct keys mapping to the same XML element name) rather than silently overwriting data.
+- CSV Formula Safety & Data Fidelity: `sanitizeCsvCell` in `src/core/validation.js` protects spreadsheet exports by prepending `'` to formula triggers (`=`, `+`, `-`, `@`, tab, CR) while preserving legitimate plain numeric literals (e.g. `-1`, `+2.5`, `-1e3`) without unnecessary quoting. Filtered export in CSV Viewer preserves raw CSV for data fidelity.
+- YAML Parser Safety & Merge Keys: `yaml-to-json` and `yaml-formatter` parse using safe Core schema, reject unknown/custom tags fail-closed, enforce 100-alias expansion bounds, and explicitly reject YAML 1.1 merge keys (`<<`) to avoid silent loss or data misrepresentation.
+- Number Base Converter: Verified native BigInt arbitrary-precision arithmetic across bases 2 to 36 with negative numbers, leading zeros, and strict invalid-digit validation.
+- Regressions & Cross-Browser Verification:
+  - `npm test`: 135/135 unit & vector tests passing.
+  - `npm run format:check`: exit 0 (clean Prettier style).
+  - `npm audit`: 0 vulnerabilities.
+  - `npm run build`: exit 0, exactly 107 SEO pages generated.
+  - `node test-all-100-routes.mjs`: 100/100 routes passing under strict CSP, cache isolation, zero external requests.
+  - `node test-browser-smoke.mjs`: 16/16 smoke tests passing.
+  - Browser workspace test suites (`data-conversion-tools.test.mjs` & `csv-yaml-tools.test.mjs`): All passed in Chromium, Firefox, and WebKit.
+  - Final regression boundary: All 18 dedicated workspace browser suites executed sequentially (115/115 workspace checks passing).
+- Status: Phase 25B.2 COMPLETE. Paused for owner review before Phase 25B.3.

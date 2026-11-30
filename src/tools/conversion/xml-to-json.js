@@ -6,6 +6,14 @@
 
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 
+const XML_PREDEFINED_ENTITIES = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+};
+
 export const xmlToJsonTool = {
   id: 'xml-to-json',
   name: 'XML to JSON',
@@ -62,7 +70,11 @@ export const xmlToJsonTool = {
         eNotation: true,
       },
       trimValues: true,
-      processEntities: false, // Disallow resolving external entities
+      // Decode only the five predefined XML entities and numeric character
+      // references. DOCTYPE/ENTITY are rejected above, so this does not enable
+      // DTD/entity expansion. HTML entities such as &nbsp; remain literal.
+      processEntities: true,
+      htmlEntities: XML_PREDEFINED_ENTITIES,
     });
 
     let result;

@@ -19,29 +19,46 @@ const isValidXmlAttributeName = (name) =>
 
 // The root is sanitized by sanitizeXmlTagName; nested keys also need the same
 // treatment or an input such as {"foo><bar":"x"} emits malformed XML.
-function normalizeXmlTree(value) {
-  // fast-xml-parser omits empty arrays; use a self-closing element so the
-  // key remains present in the output.
+// Distinct JSON keys that sanitize to the same XML name must not overwrite each
+// other silently; report the collision explicitly so no value is misrepresented.
+function normalizeXmlTree(value, path = '$') {
+  // fast-xml-parser omits empty arrays; represent an empty array as null so the
+  // key remains present in output as a self-closing element (<items/>).
   if (Array.isArray(value)) {
-    return value.length ? value.map(normalizeXmlTree) : null;
+    if (value.length === 0) return null;
+    return value.map((item, index) =>
+      normalizeXmlTree(item, `${path}[${index}]`),
+    );
   }
   if (value === null || typeof value !== 'object') return value;
 
   const result = {};
+  const seen = new Map();
   for (const [key, child] of Object.entries(value)) {
     let safeKey;
+    let kind = 'element';
     if (key === '#text') {
       safeKey = key;
+      kind = 'text';
     } else if (key.startsWith('@_')) {
       const attributeName = key.slice(2);
       safeKey = isValidXmlAttributeName(attributeName)
         ? key
         : `@_${sanitizeXmlTagName(attributeName)}`;
+      kind = 'attribute';
     } else {
       safeKey = sanitizeXmlTagName(key);
     }
+    const collisionKey = `${kind}:${safeKey}`;
+    if (seen.has(collisionKey)) {
+      const previous = seen.get(collisionKey);
+      throw new Error(
+        `XML key collision at ${path}: "${previous}" and "${key}" both map to ${kind} "${safeKey}". Rename one key to preserve both values.`,
+      );
+    }
+    seen.set(collisionKey, key);
     Object.defineProperty(result, safeKey, {
-      value: normalizeXmlTree(child),
+      value: normalizeXmlTree(child, `${path}.${key}`),
       enumerable: true,
       configurable: true,
       writable: true,

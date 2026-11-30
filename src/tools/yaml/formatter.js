@@ -37,7 +37,50 @@ export const yamlFormatterTool = {
       throw new Error(`YAML Syntax Error: ${err.message}`);
     }
 
+    const unsupportedWarnings = (doc.warnings || []).filter((w) =>
+      /unresolved tag|unknown tag/i.test(String(w.message || w)),
+    );
+    if (unsupportedWarnings.length) {
+      throw new Error(
+        `Unsupported YAML tag: ${unsupportedWarnings[0].message}. Custom/unknown tags are not supported because they cannot be safely represented or validated.`,
+      );
+    }
+
+    // Core YAML parsing does not apply YAML 1.1 merge-key semantics by default.
+    // Reject literal merge keys to avoid silently preserving ambiguous data.
+    // Detect in AST so formatting/validation does not need alias resolution.
+    const hasMergeKeyNode = (node, seen = new Set()) => {
+      if (!node || typeof node !== 'object') return false;
+      if (seen.has(node)) return false;
+      seen.add(node);
+      if (YAML.isMap(node)) {
+        for (const pair of node.items) {
+          const k = pair.key;
+          const key = YAML.isScalar(k) ? k.value : null;
+          if (key === '<<') return true;
+          if (hasMergeKeyNode(pair.value, seen)) return true;
+          if (hasMergeKeyNode(pair.key, seen)) return true;
+        }
+      } else if (YAML.isSeq(node)) {
+        for (const item of node.items) {
+          if (hasMergeKeyNode(item, seen)) return true;
+        }
+      }
+      return false;
+    };
+    if (hasMergeKeyNode(doc.contents)) {
+      throw new Error(
+        'Unsupported YAML merge key ("<<"). Expand merge mappings explicitly before formatting or validation.',
+      );
+    }
+
     if (action === 'Validate') {
+      // Validate alias expansion safety using the bounded maxAliasCount: 100
+      try {
+        doc.toJS({ maxAliasCount: 100 });
+      } catch (err) {
+        throw new Error(`YAML Validation Error: ${err.message}`);
+      }
       return 'Valid YAML document.';
     }
 

@@ -510,14 +510,80 @@ service:
     retries: 4
 `;
 
-  expect(await runTool(page, 'Format YAML', formatInput, { indent: '2' })).toBe(
-    expectedFormat2,
-  );
-  expect(await runTool(page, 'Format YAML', formatInput, { indent: '4' })).toBe(
-    expectedFormat4,
-  );
+  // Merge keys are rejected explicitly because core YAML parsing does not apply
+  // YAML 1.1 merge semantics and preserving "<<" literally would misrepresent data.
+  await expectFailure(page, 'Format YAML', formatInput, { indent: '2' });
+  await expectFailure(page, 'Validate YAML', formatInput, { indent: '2' });
+  const supportedFormatInput = [
+    '# DevForge config',
+    'app: devforge',
+    'port: 3000',
+    'enabled: true',
+    '',
+    '# Database settings',
+    'database:',
+    '  host: localhost',
+    '  port: 5432',
+    '',
+    '# Feature flags',
+    'features: [ tree, convert, format ]',
+    '',
+    'defaults: &defaults',
+    '  timeout: 30',
+    '  retries: 2',
+    'service:',
+    '  timeout: 30',
+    '  retries: 4',
+    '',
+  ].join('\n');
+  const supportedExpected2 = `# DevForge config
+app: devforge
+port: 3000
+enabled: true
+
+# Database settings
+database:
+  host: localhost
+  port: 5432
+
+# Feature flags
+features: [ tree, convert, format ]
+
+defaults: &defaults
+  timeout: 30
+  retries: 2
+service:
+  timeout: 30
+  retries: 4
+`;
+  const supportedExpected4 = `# DevForge config
+app: devforge
+port: 3000
+enabled: true
+
+# Database settings
+database:
+    host: localhost
+    port: 5432
+
+# Feature flags
+features: [ tree, convert, format ]
+
+defaults: &defaults
+    timeout: 30
+    retries: 2
+service:
+    timeout: 30
+    retries: 4
+`;
   expect(
-    await runTool(page, 'Validate YAML', formatInput, { indent: '2' }),
+    await runTool(page, 'Format YAML', supportedFormatInput, { indent: '2' }),
+  ).toBe(supportedExpected2);
+  expect(
+    await runTool(page, 'Format YAML', supportedFormatInput, { indent: '4' }),
+  ).toBe(supportedExpected4);
+  expect(
+    await runTool(page, 'Validate YAML', supportedFormatInput, { indent: '2' }),
   ).toBe('Valid YAML document.');
 
   const unsafeNames = '__proto__: value\nconstructor: x\nprototype: y\n';
@@ -526,9 +592,8 @@ service:
   );
 
   const explicitTag = 'value: !custom text\n';
-  expect(await runTool(page, 'Format YAML', explicitTag, { indent: '2' })).toBe(
-    explicitTag,
-  );
+  await expectFailure(page, 'Format YAML', explicitTag, { indent: '2' });
+  await expectFailure(page, 'Validate YAML', explicitTag, { indent: '2' });
 
   const emptyStructures = 'emptyMap: {}\nemptySeq: []\n';
   expect(
@@ -539,6 +604,7 @@ service:
   ).toBe('Valid YAML document.');
 
   // A bounded 101-alias document is serialized as aliases, never expanded.
+  // Validation uses the same 100-alias safety bound and must reject expansion.
   const aliasInput =
     [
       'base: &b value',
@@ -550,6 +616,7 @@ service:
   expect(aliasOutput.match(/\*b/g) || []).toHaveLength(101);
   expect(aliasOutput).not.toContain('a1: value');
   expect(aliasOutput.length).toBeLessThan(10000);
+  await expectFailure(page, 'Validate YAML', aliasInput, { indent: '2' });
 
   // File import, the example control and both output actions remain reachable.
   await page.locator('#file').setInputFiles({
@@ -580,13 +647,13 @@ service:
   });
   await expectFailure(page, 'Validate YAML', '   ', { indent: '2' });
 
-  expect(await runTool(page, 'Format YAML', formatInput, { indent: '2' })).toBe(
-    expectedFormat2,
-  );
-  await expectClipboard(context, page, expectedFormat2);
-  await expectDownload(page, 'yaml-formatter-export.yaml', expectedFormat2);
   expect(
-    await runTool(page, 'Validate YAML', formatInput, { indent: '2' }),
+    await runTool(page, 'Format YAML', supportedFormatInput, { indent: '2' }),
+  ).toBe(supportedExpected2);
+  await expectClipboard(context, page, supportedExpected2);
+  await expectDownload(page, 'yaml-formatter-export.yaml', supportedExpected2);
+  expect(
+    await runTool(page, 'Validate YAML', supportedFormatInput, { indent: '2' }),
   ).toBe('Valid YAML document.');
   await expectDownload(
     page,
@@ -596,11 +663,11 @@ service:
 
   await verifyCommonWorkspace(page, 'yaml-formatter', {
     action: 'Format YAML',
-    input: formatInput,
+    input: supportedFormatInput,
     options: { indent: '2' },
     defaults: { indent: '2' },
     alternateOptions: { indent: '4' },
-    expected: expectedFormat2,
+    expected: supportedExpected2,
     filename: 'yaml-formatter-export.yaml',
   });
   await expectLocalOnly(page, requests);

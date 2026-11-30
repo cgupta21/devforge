@@ -228,16 +228,20 @@ test('JSON to CSV preserves strings, Unicode, multiline values and delimiter opt
       formula: '=CMD()',
       plus: '+1',
       minus: '-2',
+      expr: '-2+2',
+      ws: ' -1',
       at: '@SUM',
       safe: 'Keep',
     },
   ]);
   expect(await runTool(page, 'Convert to CSV', formulaInput)).toBe(
-    "formula,plus,minus,at,safe\n'=CMD(),'+1,'-2,'@SUM,Keep",
+    "formula,plus,minus,expr,ws,at,safe\n'=CMD(),+1,-2,'-2+2,\" -1\",'@SUM,Keep",
   );
   expect(
     await runTool(page, 'Convert to CSV', formulaInput, { sanitize: false }),
-  ).toBe('formula,plus,minus,at,safe\n=CMD(),+1,-2,@SUM,Keep');
+  ).toBe(
+    'formula,plus,minus,expr,ws,at,safe\n=CMD(),+1,-2,-2+2," -1",@SUM,Keep',
+  );
 
   expect(
     await runTool(page, 'Convert to CSV', '{"id":"09","name":"Zoë"}'),
@@ -587,6 +591,15 @@ test('YAML to JSON parses safe documents and rejects duplicate keys and alias bo
     "host": "localhost"
   }
 }`);
+  await expectFailure(
+    page,
+    'Convert to JSON',
+    'base: &b\n  x: 1\nm:\n  <<: *b\n  y: 2\n',
+    { indent: '2' },
+  );
+  await expectFailure(page, 'Convert to JSON', 'a: !custom foo\n', {
+    indent: '2',
+  });
 
   const aliasBomb =
     'anchor: &a [one, two]\n' +
@@ -918,16 +931,34 @@ test('XML to JSON preserves attributes and strings while rejecting unsafe XML', 
     "zero": 0
   }
 }`);
-  // Entity processing stays disabled, so even predefined entities are literal.
+  // Predefined XML entities and numeric character references decode to their
+  // semantic text values. CDATA is preserved as text and never entity-decoded.
   expect(
     await runTool(
       page,
       'Convert to JSON',
-      '<root>One &amp; Two &lt;tag&gt; &quot;q&quot; &apos;s&apos;</root>',
+      '<root attr="Tom &amp; Jerry">One &amp; Two &lt;tag&gt; &quot;q&quot; &apos;s&apos; &#65;&#x42;&#x1F600;</root>',
       { preserveAttributes: true, indent: '2' },
     ),
   ).toBe(`{
-  "root": "One &amp; Two &lt;tag&gt; &quot;q&quot; &apos;s&apos;"
+  "root": {
+    "#text": "One & Two <tag> \\"q\\" 's' AB😀",
+    "@_attr": "Tom & Jerry"
+  }
+}`);
+  expect(
+    await runTool(
+      page,
+      'Convert to JSON',
+      '<root><amp>&amp;lt;</amp><cdata><![CDATA[Tom &amp; Jerry <b>]]></cdata><unknown>&nbsp;</unknown></root>',
+      { preserveAttributes: true, indent: '2' },
+    ),
+  ).toBe(`{
+  "root": {
+    "amp": "&lt;",
+    "cdata": "Tom &amp; Jerry <b>",
+    "unknown": "&nbsp;"
+  }
 }`);
   expect(
     await runTool(
