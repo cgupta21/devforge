@@ -2,6 +2,19 @@
 
 All notable changes to the DevForge developer workstation are documented here.
 
+## [1.1.1] - 2026-12-01
+
+### Fixed
+
+- Standardized workspace primary and secondary action button sizing across all
+  toolbars.
+- Reduced excessive icon-to-label spacing on primary action buttons.
+- Added consistent separation between adjacent action buttons in multi-action
+  workspaces.
+- Improved toolbar dropdown styling, height consistency and readability.
+- Improved toolbar alignment and responsive wrapping across mobile and desktop
+  viewports.
+
 ## [1.1.0] - 2026-12-01
 
 ### Added
