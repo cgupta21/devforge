@@ -356,13 +356,19 @@ function computeBuildId() {
         .filter((n) => n.endsWith('.js') || n.endsWith('.css'))
         .sort()
     : [];
-  const manifest = names
-    .map((n) => {
-      const buf = readFileSync(join(assetsDir, n));
-      return `${n}:${buf.length}`;
-    })
-    .join('\n');
-  return createHash('sha256').update(manifest).digest('hex').slice(0, 12);
+  // Hash the deterministic relative path AND the actual content of every
+  // cacheable asset. Content is included so two assets with identical
+  // filename and byte length but different bytes still produce distinct ids.
+  // The service worker (dist/sw.js) lives outside assets/ and is never hashed,
+  // avoiding a circular dependency on the file being patched.
+  const hash = createHash('sha256');
+  for (const n of names) {
+    hash.update(n);
+    hash.update('\0');
+    hash.update(readFileSync(join(assetsDir, n)));
+    hash.update('\0');
+  }
+  return hash.digest('hex').slice(0, 12);
 }
 
 const buildId = computeBuildId();
