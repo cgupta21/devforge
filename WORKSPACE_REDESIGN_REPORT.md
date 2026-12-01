@@ -641,3 +641,53 @@ Phase 25C **PARTIALLY COMPLETE**: automated a11y/responsive/contrast corrections
 ### Status
 
 Phase 25D **COMPLETE (automated scope)**: real native-Worker timeout/termination/recovery proven across Chromium/Firefox/WebKit; full mandatory battery green. Human/screen-reader/zoom/physical-device review and production analytics payload verification remain DOCUMENTED LIMITATIONS. Release readiness **NOT YET APPROVED**; paused for owner review.
+
+## Phase 25D.1 - Final Regression Report (2026-12-01 10:24)
+
+### Repository state
+
+Branch `feature/workspace-redesign`; starting HEAD `615c6a8`; main/origin/main `5cd92a880a64f8e911dd3b2fffde78e2f084100c`; version v1.0.4; 100 tools / 20 categories / 107 canonical pages.
+
+### Three-browser regression (19 suites)
+
+- Chromium 120/120; Firefox 120/120; WebKit 120/120. Firefox/WebKit missing 15 suites run individually via `DEVFORGE_TEST_BROWSER` (batch load-induced timeouts re-run clean individually).
+
+### Native Worker
+
+Owner-accepted; `tests/native-worker.test.mjs` 3/3 (Chromium/Firefox/WebKit). Not re-investigated.
+
+### PWA upgrade + cache namespace
+
+`tests/pwa-upgrade.test.mjs` 3/3: registration/precache, offline nav + offline tool exec, update detection, old-cache replacement (v1.0.4 -> v1.0.5-test), existing/fresh tab, asset recovery. Same-version risk: both builds are v1.0.4 -> Phase 26 must bump version AND add build hash to `CACHE_NAME`.
+
+### SEO (CORRECTED)
+
+`generate-seo.js` now defaults SITE_URL to prod, validates + normalizes; `tests/seo-metadata.test.mjs` 6/6 (107 unique absolute canonical, og:url/og:image, JSON-LD, sitemap 107, robots, llms). Override + invalid-URL + default-restore verified.
+
+### Performance
+
+Build 10.1s; dist 256 files / 4.20 MB; assets 3.66 MB raw / 1.12 MB gzip; main 516,388/144,945; CSS 55,107/10,970; worker 8,431/2,626; largest typescript 464,545/127,062. No fabricated Lighthouse.
+
+### CSP / privacy
+
+No unsafe-eval; object-src none; worker-src/frame-src self+blob; form-action none; connect-src self + cloudflareinsights. Sandbox iframe + DOMPurify. Worker protections intact.
+
+### Production analytics
+
+Cloudflare auto-injected beacon (timing-only, POST /cdn-cgi/rum same-origin). Not bundled dev code. Zero-telemetry NOT claimed.
+
+### Accessibility
+
+4 light / 2 dark = user preview samples + brand kicker; DOCUMENTED LIMITATION; no genuine failure; WCAG NOT claimed.
+
+### Readiness matrix (25A-25D)
+
+- VERIFIED: JSON Schema fail-closed (25A); security/crypto vectors (25B.1); data-conversion safety (25B.2); DevOps privacy (25B.3); worker lifecycle + timestamp UTC (25B.4); a11y/contrast corrections (25C); native Worker (25D); cross-browser 3x120; PWA upgrade; SEO default; CSP/privacy.
+- CORRECTED: SEO canonical default (25D.1); earlier "canonical verified" claims distinguished (previously required explicit SITE_URL).
+- DOCUMENTED LIMITATION: same-version cache risk (Phase 26 strategy defined); analytics payload; human a11y/zoom/screen-reader/physical-device; preview-sample contrast; registry id namespace.
+- DEFERRED WITH REASON: production analytics payload (needs post-deploy); physical-device review (owner).
+- UNRESOLVED RELEASE BLOCKER: none new; release readiness remains NOT YET APPROVED pending human review.
+
+### Checkpoint
+
+See final Git SHA in the consolidated backup report.

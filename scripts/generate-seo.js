@@ -24,8 +24,30 @@ if (!existsSync(distDir)) {
   process.exit(1);
 }
 
-// Production site URL from environment or fallback
-const siteUrl = (process.env.SITE_URL || '').replace(/\/+$/, '');
+// Production site URL from environment or fallback.
+// Defaults to the canonical production origin so the standard `npm run build`
+// (which does not set SITE_URL) still emits absolute canonical/og:url/og:image
+// URLs. An explicit SITE_URL override is validated and normalized.
+const DEFAULT_SITE_URL = 'https://devforge-tools.pages.dev';
+const rawSiteUrl = (process.env.SITE_URL || DEFAULT_SITE_URL).trim();
+let siteUrl;
+try {
+  const parsed = new URL(rawSiteUrl);
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error(`unsupported protocol "${parsed.protocol}"`);
+  }
+  if (!parsed.hostname) {
+    throw new Error('missing host');
+  }
+  // Normalize: origin + pathname without trailing slashes (prevents duplicate
+  // slashes when the generator appends route paths).
+  siteUrl = `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '');
+} catch (error) {
+  console.error(
+    `[SEO Generator] Error: invalid SITE_URL "${rawSiteUrl}" (${error.message}).`,
+  );
+  process.exit(1);
+}
 
 // Read built index.html shell
 const indexShell = readFileSync(join(distDir, 'index.html'), 'utf-8');
