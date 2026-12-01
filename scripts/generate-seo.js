@@ -5,8 +5,15 @@
  * Open Graph tags, JSON-LD structured data, sitemap.xml, and robots.txt.
  */
 
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import {
+  readFileSync,
+  writeFileSync,
+  mkdirSync,
+  existsSync,
+  readdirSync,
+} from 'node:fs';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { allToolsMetadata } from '../src/core/tool-metadata.js';
 import {
   renderAboutPage,
@@ -337,6 +344,40 @@ ${toolSections}
 `;
 
 writeFileSync(join(distDir, 'llms.txt'), llmsTxt, 'utf-8');
+
+// --- Service worker build identity -----------------------------------------
+// Derive a deterministic build id from the generated asset manifest so the
+// service worker cache namespace changes whenever the built assets change,
+// without relying on timestamps or the sw.js file itself (no circular hash).
+function computeBuildId() {
+  const assetsDir = join(distDir, 'assets');
+  const names = existsSync(assetsDir)
+    ? readdirSync(assetsDir)
+        .filter((n) => n.endsWith('.js') || n.endsWith('.css'))
+        .sort()
+    : [];
+  const manifest = names
+    .map((n) => {
+      const buf = readFileSync(join(assetsDir, n));
+      return `${n}:${buf.length}`;
+    })
+    .join('\n');
+  return createHash('sha256').update(manifest).digest('hex').slice(0, 12);
+}
+
+const buildId = computeBuildId();
+const swPath = join(distDir, 'sw.js');
+if (existsSync(swPath)) {
+  const sw = readFileSync(swPath, 'utf-8');
+  if (sw.includes('__BUILD_ID__')) {
+    writeFileSync(swPath, sw.replace(/__BUILD_ID__/g, buildId), 'utf-8');
+    console.log(`[SEO Generator] Service worker build id: ${buildId}`);
+  } else {
+    console.warn(
+      '[SEO Generator] Warning: sw.js has no __BUILD_ID__ placeholder; cache identity may be static.',
+    );
+  }
+}
 
 console.log(
   `[SEO Generator] Complete: Successfully generated ${publicRoutes.length} pages, sitemap.xml, robots.txt, and llms.txt.`,

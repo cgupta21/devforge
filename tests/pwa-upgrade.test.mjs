@@ -98,6 +98,18 @@ async function buildFixtures() {
   await cp(distDir, b1, { recursive: true });
   await cp(distDir, b2, { recursive: true });
 
+  // Read the real cache identity from build1's built sw.js (version + build id).
+  const sw1 = await readFile(join(b1, 'sw.js'), 'utf8');
+  const verMatch = sw1.match(/APP_VERSION\s*=\s*'([^']+)'/);
+  const idMatch = sw1.match(/BUILD_ID\s*=\s*'([^']+)'/);
+  assert.ok(
+    verMatch && idMatch,
+    'built sw.js must declare APP_VERSION and BUILD_ID',
+  );
+  const appVersion = verMatch[1];
+  const buildId1 = idMatch[1];
+  const cache1 = `devforge-cache-${appVersion}-${buildId1}`;
+
   // Find the entry asset referenced by index.html and rename it in build2.
   const idxPath = join(b2, 'index.html');
   let idx = await readFile(idxPath, 'utf8');
@@ -109,13 +121,16 @@ async function buildFixtures() {
   idx = idx.split(oldEntry).join(newEntry);
   await writeFile(idxPath, idx);
 
-  // Different cache namespace in build2 (temp-only; real version untouched).
+  // Same semantic version, DIFFERENT build id -> different cache identity.
+  // This validates that distinct asset builds never reuse an incompatible cache.
+  const buildId2 = 'deadbeef0000';
   const swPath = join(b2, 'sw.js');
   let sw = await readFile(swPath, 'utf8');
-  sw = sw.replace(/v1\.0\.4/g, 'v1.0.5-test');
+  sw = sw.replace(idMatch[0], `BUILD_ID = '${buildId2}'`);
   await writeFile(swPath, sw);
+  const cache2 = `devforge-cache-${appVersion}-${buildId2}`;
 
-  return { b1, b2, oldEntry, newEntry };
+  return { b1, b2, oldEntry, newEntry, cache1, cache2, appVersion };
 }
 
 async function cacheKeys(page) {
@@ -135,7 +150,7 @@ async function waitControlled(page, timeout = 15000) {
 }
 
 test('PWA: registration, precache, offline navigation and offline tool execution', async () => {
-  const { b1 } = await buildFixtures();
+  const { b1, cache1 } = await buildFixtures();
   const state = { dir: b1 };
   const server = await startServer(state);
   const origin = 'http://127.0.0.1:' + server.address().port;
@@ -153,15 +168,15 @@ test('PWA: registration, precache, offline navigation and offline tool execution
     const keys = await cacheKeys(page);
     assert.deepEqual(
       keys,
-      ['devforge-cache-v1.0.4'],
-      'exactly the v1.0.4 cache exists after activation',
+      [cache1],
+      'exactly the version+build cache exists after activation',
     );
 
-    const precached = await page.evaluate(async () => {
-      const cache = await caches.open('devforge-cache-v1.0.4');
+    const precached = await page.evaluate(async (name) => {
+      const cache = await caches.open(name);
       const reqs = await cache.keys();
       return reqs.map((r) => new URL(r.url).pathname);
-    });
+    }, cache1);
     assert.ok(precached.includes('/index.html'), 'index.html precached');
     assert.ok(
       precached.includes('/manifest.webmanifest'),
@@ -204,7 +219,7 @@ test('PWA: registration, precache, offline navigation and offline tool execution
 });
 
 test('PWA: update detection, old-cache replacement, existing-tab and fresh-tab behavior', async () => {
-  const { b1, b2, oldEntry, newEntry } = await buildFixtures();
+  const { b1, b2, oldEntry, newEntry, cache1, cache2 } = await buildFixtures();
   const state = { dir: b1 };
   const server = await startServer(state);
   const origin = 'http://127.0.0.1:' + server.address().port;
@@ -218,7 +233,7 @@ test('PWA: update detection, old-cache replacement, existing-tab and fresh-tab b
       await navigator.serviceWorker.ready;
     });
     await waitControlled(page);
-    assert.deepEqual(await cacheKeys(page), ['devforge-cache-v1.0.4']);
+    assert.deepEqual(await cacheKeys(page), [cache1]);
 
     const loadedBefore = await page.evaluate(
       (name) =>
@@ -247,18 +262,10 @@ test('PWA: update detection, old-cache replacement, existing-tab and fresh-tab b
     let keys = [];
     for (let i = 0; i < 60; i++) {
       keys = await cacheKeys(page);
-      if (
-        keys.includes('devforge-cache-v1.0.5-test') &&
-        !keys.includes('devforge-cache-v1.0.4')
-      )
-        break;
+      if (keys.includes(cache2) && !keys.includes(cache1)) break;
       await page.waitForTimeout(250);
     }
-    assert.deepEqual(
-      keys,
-      ['devforge-cache-v1.0.5-test'],
-      'old cache replaced by new namespace',
-    );
+    assert.deepEqual(keys, [cache2], 'old cache replaced by new namespace');
 
     // Reload so the controlled tab fetches the new index.html + entry asset.
     await page.reload({ waitUntil: 'load' });
@@ -291,7 +298,7 @@ test('PWA: update detection, old-cache replacement, existing-tab and fresh-tab b
       newEntry,
     );
     assert.ok(freshNew.length > 0, 'fresh tab loaded the new entry asset');
-    assert.deepEqual(await cacheKeys(page2), ['devforge-cache-v1.0.5-test']);
+    assert.deepEqual(await cacheKeys(page2), [cache2]);
 
     await context.close();
   } finally {
@@ -302,7 +309,7 @@ test('PWA: update detection, old-cache replacement, existing-tab and fresh-tab b
 });
 
 test('PWA: recovery from a missing cached asset falls back without breaking navigation', async () => {
-  const { b1 } = await buildFixtures();
+  const { b1, cache1 } = await buildFixtures();
   // Remove a precached asset from disk AND from the cache to simulate loss.
   const state = { dir: b1 };
   const server = await startServer(state);
@@ -319,11 +326,11 @@ test('PWA: recovery from a missing cached asset falls back without breaking navi
     await waitControlled(page);
 
     // Delete the cached index.html to force the offline fallback path.
-    await page.evaluate(async () => {
-      const cache = await caches.open('devforge-cache-v1.0.4');
+    await page.evaluate(async (name) => {
+      const cache = await caches.open(name);
       await cache.delete('/index.html');
       await cache.delete('/');
-    });
+    }, cache1);
     await context.setOffline(true);
     // Navigation with no cached shell must not hang; it returns a response.
     const resp = await page
