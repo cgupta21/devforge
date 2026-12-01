@@ -58,7 +58,7 @@ test('built dist sw.js declares a version+build cache identity', async () => {
   const { dirname, join } = await import('node:path');
   const here = dirname(fileURLToPath(import.meta.url));
   const sw = await readFile(join(here, '..', 'dist', 'sw.js'), 'utf8');
-  assert.match(sw, /APP_VERSION\s*=\s*'v1\.1\.0'/);
+  assert.match(sw, /APP_VERSION\s*=\s*'v1\.1\.1'/);
   assert.match(sw, /BUILD_ID\s*=\s*'[0-9a-f]{12}'/);
   assert.ok(
     !sw.includes('__BUILD_ID__'),

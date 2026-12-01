@@ -7,7 +7,7 @@
 
 const CACHE_PREFIX = 'devforge-cache-';
 // Semantic app version (kept in sync with package.json).
-const APP_VERSION = 'v1.1.0';
+const APP_VERSION = 'v1.1.1';
 // Deterministic build identifier injected by the SEO/build step from the
 // generated asset manifest (same inputs -> same id; different assets -> new id).
 // This prevents same-version redeploys from reusing incompatible caches while

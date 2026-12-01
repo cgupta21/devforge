@@ -139,11 +139,16 @@ i {
 .ghost {
   border: 1px solid var(--line);
   background: transparent;
-  padding: 8px 12px;
-  border-radius: 5px;
+  padding: 8px 14px;
+  min-height: 40px;
+  border-radius: 6px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
 }
 .ghost:hover,
 .star:hover {
@@ -575,14 +580,17 @@ p {
 .primary {
   display: inline-flex;
   align-items: center;
-  gap: 22px;
+  justify-content: center;
+  gap: 8px;
   background: var(--red);
   border: 1px solid #c22e2d;
   color: #fff;
-  padding: 12px 17px;
-  border-radius: 5px;
-  font-weight: 700;
-  font-size: 13px;
+  min-height: 40px;
+  padding: 9px 18px;
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 1.2;
 }
 .primary:hover {
   background: #bc2827;
@@ -1330,7 +1338,7 @@ p {
 .toolbar {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 12px;
   align-items: center;
   justify-content: space-between;
   padding: 14px 16px;
@@ -1339,8 +1347,15 @@ p {
   border-radius: var(--radius-md);
   margin-bottom: 16px;
 }
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
 .toolbar-secondary {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-left: auto;
@@ -1348,30 +1363,43 @@ p {
 .btn-icon {
   display: inline-flex;
   align-items: center;
-  margin-right: 5px;
+  flex-shrink: 0;
 }
 .btn-spark {
   display: inline-flex;
   align-items: center;
-  margin-right: 4px;
+  flex-shrink: 0;
 }
 .opt-select-label,
 .opt-text-label,
 .opt-checkbox {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--muted);
+}
+.toolbar .opt-select-label select {
+  min-height: 40px;
+  padding: 8px 12px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.2;
+  cursor: pointer;
 }
 .opt-input-text {
   background: var(--bg);
   color: var(--text);
   border: 1px solid var(--line);
-  padding: 6px 10px;
-  border-radius: var(--radius-sm);
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 6px;
   font-family: Consolas, monospace;
-  font-size: 12px;
+  font-size: 13px;
 }
 .editors {
   display: grid;
