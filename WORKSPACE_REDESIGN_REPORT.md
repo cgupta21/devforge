@@ -691,3 +691,15 @@ Cloudflare auto-injected beacon (timing-only, POST /cdn-cgi/rum same-origin). No
 ### Checkpoint
 
 See final Git SHA in the consolidated backup report.
+
+## Phase 26 - v1.1.0 Release Candidate (2026-12-01 10:51)
+
+- RC checkpoint: `222bd581d8f9addcb0359af5c6c52adce9d5a463` (feature/workspace-redesign). main/origin/main unchanged `5cd92a8`. Version v1.1.0. 100 tools / 20 categories / 107 pages.
+- Version sync: package.json + lock (npm version --no-git-tag-version), main.js badge, info-pages About/Terms, CHANGELOG [1.1.0]. No tag, no unrelated deps.
+- SW cache identity: `devforge-cache-v1.1.0-<buildId>`; build id deterministic from asset manifest (sha256, 12 hex), injected into dist/sw.js only. Current `ea2bc13dfd52`.
+- Upgrade: `tests/pwa-upgrade.test.mjs` 3/3 (same version + different build id -> distinct cache, cleanup, tabs, offline, recovery).
+- Regression (all exit 0): diff/format clean; npm test 144/144; audit 0; build 107; routes 100/100; smoke 16/16; node sub-suites 41/41; chromium 120/120; firefox 29/29; webkit 29/29.
+- Performance: build 9.8s; dist 256 files / 4.20 MB; main 516,388/144,945 gzip; no temp/secret in dist.
+- Backups: pre-release `Pre-v1.1.0-Release_20261201_103006`; final `DevForge-v1.1.0-Release-Candidate_20261201_104756` (bundle verified, source 215 files match, dist v1.1.0 verified, SHA256 all OK).
+- Deployment/rollback plan: in backup (DRAFT, not executed). Rollback = forward revert + cache build-id bump; no destructive history.
+- Status: v1.1.0 RC prepared locally. Production release NOT YET APPROVED. Human verification pending. Phase 27 not started.
