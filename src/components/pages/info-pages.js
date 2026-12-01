@@ -62,7 +62,7 @@ export function renderAboutPage() {
       <section class="info-page-section">
         <h2>Industrial Visual Identity</h2>
         <p>DevForge takes inspiration from precision metalworking and foundry craft. The anvil and hammer symbolize raw ideas being forged into production-ready software.</p>
-        <p>Version 1.0.4</p>
+        <p>Version 1.1.0</p>
       </section>
     </div>
   </div>
@@ -126,7 +126,7 @@ export function renderTermsPage() {
     breadcrumb: 'Terms of Use',
     eyebrow: 'LEGAL INFORMATION',
     title: 'Terms of Use',
-    meta: 'Version 1.0.4 · Draft for Owner Review',
+    meta: 'Version 1.1.0 · Draft for Owner Review',
     intro:
       'Terms of use, output verification guidelines, and license disclosures for the DevForge developer workstation.',
   });
@@ -235,13 +235,6 @@ export function renderLicensesPage() {
       license: 'ISC',
       purpose: 'Safe YAML parser with comment preservation.',
       copyright: '(c) Eemeli Aro',
-    },
-    {
-      name: 'Ajv JSON Schema Validator',
-      pkg: 'ajv',
-      license: 'MIT',
-      purpose: 'JSON Schema validation supporting Draft-07 and Draft 2020-12.',
-      copyright: '(c) 2015-2021 Evgeny Poberezkin',
     },
     {
       name: 'JSONPath Plus',

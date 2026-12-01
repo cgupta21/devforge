@@ -1,15 +1,15 @@
 /**
  * JWT Signature Verifier Tool
  * Verifies JWT cryptographic signatures locally using Web Crypto.
- * Supports HS256, HS384, HS512 (HMAC symmetric secret) and RS256, RS384, RS512 (RSA-PSS).
+ * Supports HS256, HS384, HS512 (HMAC symmetric secret) and RS256, RS384, RS512 (RSASSA-PKCS1-v1_5).
  * Explicitly rejects alg: 'none', prevents algorithm confusion, and never downloads remote keys.
  */
 
 import {
   verifyHmac,
   parseKeyBytes,
-  importRsaPublicKey,
   getSubtleCrypto,
+  pemToDer,
 } from '../../core/crypto-utils.js';
 import { stringToUtf8Bytes } from '../../core/encoding-utils.js';
 import { base64UrlToBase64 } from '../encoding/base64url.js';
@@ -20,7 +20,7 @@ export const jwtVerifierTool = {
   name: 'JWT Signature Verifier',
   category: 'Security',
   symbol: '✓JWT',
-  desc: 'Verify JWT cryptographic signatures locally (HS256-512, RS256-512) and validate claims.',
+  desc: 'Verify JWT signatures locally (HS256-512, RS256/384/512 RSASSA-PKCS1-v1_5) and validate claims.',
   actions: ['Verify Token'],
   example: JSON.stringify(
     {
@@ -139,13 +139,37 @@ export const jwtVerifierTool = {
         sigBytes,
       );
     } else if (['RS256', 'RS384', 'RS512'].includes(alg)) {
-      // Asymmetric RSA (RS256, RS384, RS512)
+      // Asymmetric RSA (RS256, RS384, RS512) using RSASSA-PKCS1-v1_5 per RFC 7518/JWA.
       const hashMap = { RS256: 'SHA-256', RS384: 'SHA-384', RS512: 'SHA-512' };
       const hashName = hashMap[alg];
-      const pubKey = await importRsaPublicKey(secret, hashName);
       const subtle = getSubtleCrypto();
+      let pubKey;
+      try {
+        if (keyFormat === 'pem' || typeof secret === 'string') {
+          pubKey = await subtle.importKey(
+            'spki',
+            pemToDer(secret),
+            { name: 'RSASSA-PKCS1-v1_5', hash: { name: hashName } },
+            false,
+            ['verify'],
+          );
+        } else {
+          const keyBytes = parseKeyBytes(secret, keyFormat);
+          pubKey = await subtle.importKey(
+            'spki',
+            keyBytes,
+            { name: 'RSASSA-PKCS1-v1_5', hash: { name: hashName } },
+            false,
+            ['verify'],
+          );
+        }
+      } catch {
+        throw new Error(
+          'Invalid RSA public key. Provide an SPKI PEM public key for RS256/384/512 verification.',
+        );
+      }
       signatureValid = await subtle.verify(
-        { name: 'RSA-PSS', saltLength: 32 },
+        { name: 'RSASSA-PKCS1-v1_5' },
         pubKey,
         sigBytes,
         signingInputBytes,
@@ -157,6 +181,11 @@ export const jwtVerifierTool = {
     }
 
     // Validate claims
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    const expired =
+      typeof payload.exp === 'number' && nowSeconds >= payload.exp;
+    const notYetValid =
+      typeof payload.nbf === 'number' && nowSeconds < payload.nbf;
     const claimsValidation = {
       issuerMatch: expectedIss ? payload.iss === expectedIss : null,
       audienceMatch: expectedAud
@@ -164,12 +193,32 @@ export const jwtVerifierTool = {
           ? payload.aud.includes(expectedAud)
           : payload.aud === expectedAud
         : null,
+      expired,
+      notYetValid,
+      expiration: payload.exp ?? null,
+      notBefore: payload.nbf ?? null,
     };
 
-    const isAuthentic =
-      signatureValid &&
+    const claimsMatch =
       claimsValidation.issuerMatch !== false &&
-      claimsValidation.audienceMatch !== false;
+      claimsValidation.audienceMatch !== false &&
+      !expired &&
+      !notYetValid;
+    const isAuthentic = signatureValid && claimsMatch;
+
+    let status;
+    if (!signatureValid) {
+      status = 'FORGED / INVALID (Signature does not match payload and key)';
+    } else if (expired) {
+      status = 'EXPIRED (Signature valid, but token has expired)';
+    } else if (notYetValid) {
+      status = 'NOT YET VALID (Signature valid, but nbf is in the future)';
+    } else if (!claimsMatch) {
+      status =
+        'CLAIMS MISMATCH (Signature valid, but issuer or audience does not match)';
+    } else {
+      status = 'AUTHENTIC (Cryptographic signature matches)';
+    }
 
     return JSON.stringify(
       {
@@ -177,9 +226,7 @@ export const jwtVerifierTool = {
         verified: isAuthentic,
         signatureValid,
         algorithm: alg,
-        status: signatureValid
-          ? 'AUTHENTIC (Cryptographic signature matches)'
-          : 'FORGED / INVALID (Signature does not match payload and key)',
+        status,
         header,
         payload,
         claims: {

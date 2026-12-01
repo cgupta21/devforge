@@ -14,6 +14,18 @@ export function escapeShell(str) {
 }
 
 /**
+ * Encodes Basic credentials as UTF-8 before Base64 so non-ASCII names and
+ * passwords do not throw in the browser worker.
+ */
+export function encodeBasicCredentials(username, password, maskAuth = true) {
+  const decoded = `${username || ''}:${maskAuth ? '••••••••' : password || ''}`;
+  const bytes = new TextEncoder().encode(decoded);
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+/**
  * Generates cURL command string from request configuration.
  */
 export function buildCurlSnippet(config, maskAuth = true) {
@@ -34,9 +46,8 @@ export function buildCurlSnippet(config, maskAuth = true) {
       config.auth.type === 'basic' &&
       (config.auth.username || config.auth.password)
     ) {
-      const u = config.auth.username || '';
-      const p = maskAuth ? '••••••••' : config.auth.password || '';
-      headers['Authorization'] = `Basic ${btoa(`${u}:${p}`)}`;
+      headers['Authorization'] =
+        `Basic ${encodeBasicCredentials(config.auth.username, config.auth.password, maskAuth)}`;
     } else if (
       config.auth.type === 'apiKey' &&
       config.auth.key &&
@@ -76,9 +87,8 @@ export function buildFetchSnippet(config, maskAuth = true) {
       headers['Authorization'] =
         `Bearer ${maskAuth ? '••••••••' : config.auth.token}`;
     } else if (config.auth.type === 'basic') {
-      const u = config.auth.username || '';
-      const p = maskAuth ? '••••••••' : config.auth.password || '';
-      headers['Authorization'] = `Basic ${btoa(`${u}:${p}`)}`;
+      headers['Authorization'] =
+        `Basic ${encodeBasicCredentials(config.auth.username, config.auth.password, maskAuth)}`;
     } else if (config.auth.type === 'apiKey' && config.auth.key) {
       headers[config.auth.key] = maskAuth ? '••••••••' : config.auth.value;
     }
@@ -107,6 +117,12 @@ export function buildPythonSnippet(config, maskAuth = true) {
     if (config.auth.type === 'bearer' && config.auth.token) {
       headers['Authorization'] =
         `Bearer ${maskAuth ? '••••••••' : config.auth.token}`;
+    } else if (
+      config.auth.type === 'basic' &&
+      (config.auth.username || config.auth.password)
+    ) {
+      headers['Authorization'] =
+        `Basic ${encodeBasicCredentials(config.auth.username, config.auth.password, maskAuth)}`;
     } else if (config.auth.type === 'apiKey' && config.auth.key) {
       headers[config.auth.key] = maskAuth ? '••••••••' : config.auth.value;
     }

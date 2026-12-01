@@ -5,6 +5,19 @@
  */
 
 /**
+ * Encodes Basic auth text as UTF-8 before Base64 so non-ASCII credentials do
+ * not throw in the browser worker.
+ * @param {string} value
+ * @returns {string}
+ */
+export function encodeBasicAuth(value) {
+  const bytes = new TextEncoder().encode(value);
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+/**
  * Safely tokenizes a command line respecting single and double quotes and escaped spaces.
  * @param {string} cmd
  * @returns {string[]}
@@ -98,7 +111,7 @@ export function parseCurl(curlCmd) {
       if (parsed.method === 'GET') parsed.method = 'POST';
     } else if (t === '-u' || t === '--user') {
       const auth = tokens[++i] || '';
-      parsed.headers['Authorization'] = `Basic ${btoa(auth)}`;
+      parsed.headers['Authorization'] = `Basic ${encodeBasicAuth(auth)}`;
     } else if (t.startsWith('-')) {
       parsed.unsupportedFlags.push(t);
     } else if (

@@ -12,8 +12,13 @@ export function parseUrl(urlStr, maskCredentials = true) {
     throw new Error('Enter a valid URL to parse.');
   }
 
-  // Prepend protocol if user omitted it
-  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
+  // Prepend protocol if the user omitted it. A bare host:port matches the
+  // generic scheme syntax, so it needs the same treatment as a bare host.
+  const hasScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed);
+  const looksLikeHostWithPort = /^[a-zA-Z][a-zA-Z0-9.-]*:\d+(?:[/?#]|$)/.test(
+    trimmed,
+  );
+  if (!hasScheme || looksLikeHostWithPort) {
     trimmed = 'https://' + trimmed;
   }
 
@@ -49,8 +54,16 @@ export function parseUrl(urlStr, maskCredentials = true) {
       : parsed.password
     : '';
 
+  // The serialized href contains the original userinfo, so mask a separate
+  // URL instance as well; the structured fields above are already masked.
+  const displayUrl = new URL(trimmed);
+  if (maskCredentials) {
+    if (displayUrl.username) displayUrl.username = username;
+    if (displayUrl.password) displayUrl.password = password;
+  }
+
   return {
-    href: parsed.href,
+    href: displayUrl.href,
     protocol: parsed.protocol,
     origin: parsed.origin,
     hostname: parsed.hostname,

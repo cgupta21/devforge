@@ -114,6 +114,16 @@ export function buildBoxShadowCss(layers) {
     .join(',\n  ');
 }
 
+export function formatBoxShadowCss(shadow, format) {
+  if (!format || format === 'Single-line property') {
+    return `box-shadow: ${shadow.replace(/\n\s*/g, ' ')};`;
+  }
+  if (format === 'Multi-line property') {
+    return `box-shadow:\n  ${shadow};`;
+  }
+  return `.devforge-shadow {\n  box-shadow:\n    ${shadow};\n}`;
+}
+
 export const cssBoxShadowTool = {
   id: 'box-shadow',
   name: 'CSS Box Shadow Generator',
@@ -148,15 +158,6 @@ export const cssBoxShadowTool = {
       }
     }
 
-    const shadowVal = buildBoxShadowCss(layers);
-    const fmt = options.outputFormat || 'Single-line property';
-
-    if (fmt === 'Single-line property') {
-      return `box-shadow: ${shadowVal.replace(/\n\s*/g, ' ')};`;
-    }
-    if (fmt === 'Multi-line property') {
-      return `box-shadow:\n  ${shadowVal};`;
-    }
-    return `.devforge-shadow {\n  box-shadow:\n    ${shadowVal};\n}`;
+    return formatBoxShadowCss(buildBoxShadowCss(layers), options.outputFormat);
   },
 };

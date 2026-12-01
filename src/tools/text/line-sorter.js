@@ -44,7 +44,7 @@ export const lineSorterTool = {
       throw new Error('Input is empty. Enter lines to sort.');
     }
 
-    const sortType = options.sortType || 'Alphabetical (A-Z)';
+    const sortType = options.sortType || options.order || 'Alphabetical (A-Z)';
     const caseInsensitive = Boolean(options.caseInsensitive ?? true);
     const removeDuplicates = Boolean(options.removeDuplicates);
 

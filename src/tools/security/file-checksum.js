@@ -69,8 +69,18 @@ export const fileChecksumTool = {
     const hashBytes = await computeDigest(algo, dataBytes);
     const calculated = formatBytesOutput(hashBytes, 'hex');
 
-    const matches = expected
-      ? calculated.toLowerCase() === expected.toLowerCase()
+    const normalizedExpected = expected
+      .trim()
+      .replace(/^0x/i, '')
+      .replace(/\s+|:/g, '');
+    if (normalizedExpected && !/^[0-9a-fA-F]+$/.test(normalizedExpected)) {
+      throw new Error(
+        'Invalid expected checksum format. Provide a hexadecimal checksum value.',
+      );
+    }
+
+    const matches = normalizedExpected
+      ? calculated.toLowerCase() === normalizedExpected.toLowerCase()
       : null;
 
     const result = {

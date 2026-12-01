@@ -25,7 +25,7 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
 };
 
-// Security headers mirroring vercel.json & public/_headers
+// Security headers mirroring public/_headers (Cloudflare Pages)
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'SAMEORIGIN',
@@ -165,22 +165,19 @@ async function runAllRoutesVerification() {
   );
   console.log('✔ JSON Formatter execution under strict CSP');
 
-  // 2. AES Encryption & Decryption
+  // 2. AES Encryption & Decryption (dedicated Security workspace)
   await page.goto('http://localhost:4173/tools/aes-encrypt/');
-  await page.waitForSelector('#input');
-  await page.fill(
-    '#input',
-    JSON.stringify({
-      plaintext: 'Confidential DevForge Payload',
-      password: 'StrongPassword123!',
-    }),
-  );
-  await page.click('button.run');
+  await page.waitForSelector('#ae-plaintext');
+  await page.fill('#ae-plaintext', 'Confidential DevForge Payload');
+  await page.fill('#ae-password', 'StrongPassword123!');
+  await page.selectOption('#ae-iterations', '100000 (Legacy Compatibility)');
+  await page.click('#ae-run');
   await page.waitForFunction(
     () => {
-      const out = document.querySelector('#output');
+      const out = document.querySelector('#ae-output');
       return out && out.value.includes('ciphertext');
     },
+    null,
     { timeout: 10000 },
   );
   console.log('✔ AES-256-GCM Encryption (Web Crypto hardware acceleration)');

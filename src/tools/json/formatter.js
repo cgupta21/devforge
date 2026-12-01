@@ -9,7 +9,7 @@ export function sortJsonKeys(value) {
     return value.map(sortJsonKeys);
   }
   if (value !== null && typeof value === 'object') {
-    const sorted = {};
+    const sorted = Object.create(null);
     const keys = Object.keys(value).sort();
     for (const key of keys) {
       sorted[key] = sortJsonKeys(value[key]);

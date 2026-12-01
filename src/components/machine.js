@@ -10,9 +10,9 @@ export function renderMachineHtml() {
   <div class="machine-top">
     <div class="machine-title">
       <span class="indicator-led"></span>
-      <span class="unit-code">DEVFORGE / UNIT 01</span>
+      <span class="unit-code">DEVFORGE / FORGE ENGINE</span>
     </div>
-    <span class="machine-status"><i></i> STANDBY</span>
+    <span class="machine-status"><i></i> READY</span>
   </div>
   <div class="machine-body">
     <!-- Input Feed Conveyor -->
@@ -186,9 +186,14 @@ export function updateMachineState(
   }
 
   // Gracefully transition back to idle after completion flash
+  if (machine._stateTimer) {
+    clearTimeout(machine._stateTimer);
+    machine._stateTimer = null;
+  }
   if (state === 'completed') {
-    setTimeout(() => {
-      if (machine.classList.contains('completed')) {
+    machine._stateTimer = setTimeout(() => {
+      machine._stateTimer = null;
+      if (machine.isConnected && machine.classList.contains('completed')) {
         machine.classList.remove('completed');
         machine.classList.add('idle');
         if (statusEl) statusEl.innerHTML = '<i></i> READY';

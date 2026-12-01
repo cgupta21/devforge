@@ -125,6 +125,26 @@ export function generatePalette(baseColorHex, mode = 'complementary') {
   });
 }
 
+export function formatPalette(palette, baseColor, harmony, format) {
+  if (format === 'JSON Hex Array') {
+    return JSON.stringify(
+      palette.map((color) => color.hex),
+      null,
+      2,
+    );
+  }
+  if (format === 'RGB List') {
+    return palette.map((color) => color.rgb).join('\n');
+  }
+  const cssVars = palette
+    .map(
+      (color, i) =>
+        `  --color-${harmony}-${i + 1}: ${color.hex}; /* ${color.hsl} */`,
+    )
+    .join('\n');
+  return `:root {\n  /* Base: ${baseColor} | Harmony: ${harmony} */\n${cssVars}\n}`;
+}
+
 export const colorPaletteTool = {
   id: 'color-palette',
   name: 'Color Palette Generator',
@@ -181,25 +201,11 @@ export const colorPaletteTool = {
       }
     }
 
-    const palette = generatePalette(baseColor, harmony);
-    const fmt = options.exportFormat || 'CSS Custom Properties';
-
-    if (fmt === 'JSON Hex Array') {
-      return JSON.stringify(
-        palette.map((p) => p.hex),
-        null,
-        2,
-      );
-    }
-    if (fmt === 'RGB List') {
-      return palette.map((p) => p.rgb).join('\n');
-    }
-
-    // CSS Custom Properties
-    const cssVars = palette
-      .map((p, i) => `  --color-${harmony}-${i + 1}: ${p.hex}; /* ${p.hsl} */`)
-      .join('\n');
-
-    return `:root {\n  /* Base: ${baseColor} | Harmony: ${harmony} */\n${cssVars}\n}`;
+    return formatPalette(
+      generatePalette(baseColor, harmony),
+      baseColor,
+      harmony,
+      options.exportFormat,
+    );
   },
 };

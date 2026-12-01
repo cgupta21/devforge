@@ -7,8 +7,15 @@
 import Papa from 'papaparse';
 import { downloadFile } from '../core/file-utils.js';
 
-export function renderDataTable(container, rawCsvText) {
+export function renderDataTable(container, rawCsvText, selectedDelimiter = '') {
+  const delimiter =
+    selectedDelimiter === 'Tab'
+      ? '\t'
+      : selectedDelimiter === 'Auto'
+        ? ''
+        : selectedDelimiter;
   let parsed = Papa.parse(rawCsvText, {
+    delimiter,
     header: true,
     skipEmptyLines: true,
   });
@@ -28,6 +35,7 @@ export function renderDataTable(container, rawCsvText) {
       <input type="text" id="dt-search" placeholder="Search rows in table…" aria-label="Search data table">
       <div class="dt-info">
         <span id="dt-count">${originalData.length} rows</span>
+        <span id="dt-column-count">${columns.length} columns</span>
         <button id="dt-export" class="primary">Export Filtered CSV</button>
       </div>
     </div>
@@ -147,7 +155,12 @@ export function renderDataTable(container, rawCsvText) {
   };
 
   exportBtn.onclick = () => {
-    const csvStr = Papa.unparse(filteredData);
+    const csvStr = Papa.unparse(filteredData, {
+      delimiter: parsed.meta.delimiter || ',',
+    });
+    // Export preserves the table's raw values for data fidelity. Formula-like
+    // cells are not spreadsheet-sanitized here; users importing into spreadsheet
+    // software should review untrusted data.
     downloadFile('devforge-filtered.csv', csvStr, 'text/csv');
   };
 

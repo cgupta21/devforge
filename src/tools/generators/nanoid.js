@@ -5,14 +5,18 @@
 
 import { getSecureRandomInt } from './password.js';
 
-const DEFAULT_NANOID_ALPHABET =
-  'useandom-26T1983_40STFnvecA7pKyghurMGlDynamicobZqI';
+export const DEFAULT_NANOID_ALPHABET =
+  '_-0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
 export function generateNanoId(size = 21, alphabet = DEFAULT_NANOID_ALPHABET) {
-  if (!alphabet || typeof alphabet !== 'string' || alphabet.length < 2) {
+  const characters = typeof alphabet === 'string' ? [...new Set(alphabet)] : [];
+  if (characters.length < 2) {
     throw new Error(
       'Alphabet must be a string containing at least 2 unique characters.',
     );
+  }
+  if (/[\r\n]/.test(alphabet)) {
+    throw new Error('Alphabet cannot contain line breaks.');
   }
   if (!Number.isInteger(size) || size < 4 || size > 256) {
     throw new Error('Nano ID size must be an integer between 4 and 256.');
@@ -20,7 +24,7 @@ export function generateNanoId(size = 21, alphabet = DEFAULT_NANOID_ALPHABET) {
 
   let id = '';
   for (let i = 0; i < size; i++) {
-    id += alphabet[getSecureRandomInt(alphabet.length)];
+    id += characters[getSecureRandomInt(characters.length)];
   }
   return id;
 }
@@ -51,18 +55,17 @@ export const nanoIdTool = {
   ],
   run: (input, action = 'Generate Nano IDs', options = {}) => {
     const sizeVal = options.size !== undefined ? options.size : '21';
-    const sizeMatch = String(sizeVal).match(/^\d+/);
-    const size = sizeMatch ? parseInt(sizeMatch[0], 10) : 21;
+    const size = sizeVal === '21 (Default)' ? 21 : Number(sizeVal);
 
     let count = options.count !== undefined ? Number(options.count) : 5;
     if (input && Number.isInteger(Number(input.trim()))) {
       count = Number(input.trim());
     }
-    if (count < 1 || count > 100) {
+    if (!Number.isInteger(count) || count < 1 || count > 100) {
       throw new Error('Count must be between 1 and 100.');
     }
 
-    const alphabet = options.alphabet || DEFAULT_NANOID_ALPHABET;
+    const alphabet = options.alphabet ?? DEFAULT_NANOID_ALPHABET;
     const ids = [];
     for (let i = 0; i < count; i++) {
       ids.push(generateNanoId(size, alphabet));

@@ -5,8 +5,15 @@
  * Open Graph tags, JSON-LD structured data, sitemap.xml, and robots.txt.
  */
 
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import {
+  readFileSync,
+  writeFileSync,
+  mkdirSync,
+  existsSync,
+  readdirSync,
+} from 'node:fs';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { allToolsMetadata } from '../src/core/tool-metadata.js';
 import {
   renderAboutPage,
@@ -24,8 +31,30 @@ if (!existsSync(distDir)) {
   process.exit(1);
 }
 
-// Production site URL from environment or fallback
-const siteUrl = (process.env.SITE_URL || '').replace(/\/+$/, '');
+// Production site URL from environment or fallback.
+// Defaults to the canonical production origin so the standard `npm run build`
+// (which does not set SITE_URL) still emits absolute canonical/og:url/og:image
+// URLs. An explicit SITE_URL override is validated and normalized.
+const DEFAULT_SITE_URL = 'https://devforge-tools.pages.dev';
+const rawSiteUrl = (process.env.SITE_URL || DEFAULT_SITE_URL).trim();
+let siteUrl;
+try {
+  const parsed = new URL(rawSiteUrl);
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error(`unsupported protocol "${parsed.protocol}"`);
+  }
+  if (!parsed.hostname) {
+    throw new Error('missing host');
+  }
+  // Normalize: origin + pathname without trailing slashes (prevents duplicate
+  // slashes when the generator appends route paths).
+  siteUrl = `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '');
+} catch (error) {
+  console.error(
+    `[SEO Generator] Error: invalid SITE_URL "${rawSiteUrl}" (${error.message}).`,
+  );
+  process.exit(1);
+}
 
 // Read built index.html shell
 const indexShell = readFileSync(join(distDir, 'index.html'), 'utf-8');
@@ -315,6 +344,46 @@ ${toolSections}
 `;
 
 writeFileSync(join(distDir, 'llms.txt'), llmsTxt, 'utf-8');
+
+// --- Service worker build identity -----------------------------------------
+// Derive a deterministic build id from the generated asset manifest so the
+// service worker cache namespace changes whenever the built assets change,
+// without relying on timestamps or the sw.js file itself (no circular hash).
+function computeBuildId() {
+  const assetsDir = join(distDir, 'assets');
+  const names = existsSync(assetsDir)
+    ? readdirSync(assetsDir)
+        .filter((n) => n.endsWith('.js') || n.endsWith('.css'))
+        .sort()
+    : [];
+  // Hash the deterministic relative path AND the actual content of every
+  // cacheable asset. Content is included so two assets with identical
+  // filename and byte length but different bytes still produce distinct ids.
+  // The service worker (dist/sw.js) lives outside assets/ and is never hashed,
+  // avoiding a circular dependency on the file being patched.
+  const hash = createHash('sha256');
+  for (const n of names) {
+    hash.update(n);
+    hash.update('\0');
+    hash.update(readFileSync(join(assetsDir, n)));
+    hash.update('\0');
+  }
+  return hash.digest('hex').slice(0, 12);
+}
+
+const buildId = computeBuildId();
+const swPath = join(distDir, 'sw.js');
+if (existsSync(swPath)) {
+  const sw = readFileSync(swPath, 'utf-8');
+  if (sw.includes('__BUILD_ID__')) {
+    writeFileSync(swPath, sw.replace(/__BUILD_ID__/g, buildId), 'utf-8');
+    console.log(`[SEO Generator] Service worker build id: ${buildId}`);
+  } else {
+    console.warn(
+      '[SEO Generator] Warning: sw.js has no __BUILD_ID__ placeholder; cache identity may be static.',
+    );
+  }
+}
 
 console.log(
   `[SEO Generator] Complete: Successfully generated ${publicRoutes.length} pages, sitemap.xml, robots.txt, and llms.txt.`,

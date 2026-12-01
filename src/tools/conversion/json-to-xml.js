@@ -14,6 +14,59 @@ export function sanitizeXmlTagName(name) {
   return clean || 'item';
 }
 
+const isValidXmlAttributeName = (name) =>
+  /^[a-zA-Z_:][a-zA-Z0-9_.:-]*$/.test(name);
+
+// The root is sanitized by sanitizeXmlTagName; nested keys also need the same
+// treatment or an input such as {"foo><bar":"x"} emits malformed XML.
+// Distinct JSON keys that sanitize to the same XML name must not overwrite each
+// other silently; report the collision explicitly so no value is misrepresented.
+function normalizeXmlTree(value, path = '$') {
+  // fast-xml-parser omits empty arrays; represent an empty array as null so the
+  // key remains present in output as a self-closing element (<items/>).
+  if (Array.isArray(value)) {
+    if (value.length === 0) return null;
+    return value.map((item, index) =>
+      normalizeXmlTree(item, `${path}[${index}]`),
+    );
+  }
+  if (value === null || typeof value !== 'object') return value;
+
+  const result = {};
+  const seen = new Map();
+  for (const [key, child] of Object.entries(value)) {
+    let safeKey;
+    let kind = 'element';
+    if (key === '#text') {
+      safeKey = key;
+      kind = 'text';
+    } else if (key.startsWith('@_')) {
+      const attributeName = key.slice(2);
+      safeKey = isValidXmlAttributeName(attributeName)
+        ? key
+        : `@_${sanitizeXmlTagName(attributeName)}`;
+      kind = 'attribute';
+    } else {
+      safeKey = sanitizeXmlTagName(key);
+    }
+    const collisionKey = `${kind}:${safeKey}`;
+    if (seen.has(collisionKey)) {
+      const previous = seen.get(collisionKey);
+      throw new Error(
+        `XML key collision at ${path}: "${previous}" and "${key}" both map to ${kind} "${safeKey}". Rename one key to preserve both values.`,
+      );
+    }
+    seen.set(collisionKey, key);
+    Object.defineProperty(result, safeKey, {
+      value: normalizeXmlTree(child, `${path}.${key}`),
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+  }
+  return result;
+}
+
 export const jsonToXmlTool = {
   id: 'json-to-xml',
   name: 'JSON to XML',
@@ -57,19 +110,28 @@ export const jsonToXmlTool = {
       throw new Error('Input is empty. Enter JSON to convert.');
     }
 
-    const parsed = JSON.parse(input);
+    const rawParsed = JSON.parse(input);
+    const isRootArray = Array.isArray(rawParsed);
+    const parsed = normalizeXmlTree(rawParsed);
     const rootTag = sanitizeXmlTagName(options.rootElement || 'root');
 
-    // Wrap in rootTag unless the parsed object already has rootTag as its single root key
+    // A document must have one root element. Arrays, including an array stored
+    // under the root key, are wrapped in repeated child elements.
     let xmlObj;
-    if (
-      typeof parsed === 'object' &&
-      parsed !== null &&
-      !Array.isArray(parsed) &&
-      Object.keys(parsed).length === 1 &&
-      Object.keys(parsed)[0] === rootTag
-    ) {
+    const rootKeys =
+      parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? Object.keys(parsed)
+        : [];
+    const singleRootKey =
+      rootKeys.length === 1 && rootKeys[0] === rootTag ? rootTag : null;
+    const singleRootArray =
+      singleRootKey !== null && Array.isArray(rawParsed[rootTag]);
+    if (isRootArray) {
+      xmlObj = { [rootTag]: { item: parsed } };
+    } else if (singleRootKey && !singleRootArray) {
       xmlObj = parsed;
+    } else if (singleRootKey) {
+      xmlObj = { [rootTag]: { item: parsed[rootTag] } };
     } else {
       xmlObj = { [rootTag]: parsed };
     }

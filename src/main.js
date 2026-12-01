@@ -4,6 +4,8 @@ import {
   getCategories,
 } from './core/tool-metadata.js';
 import { storageRead, storageSave } from './core/storage.js';
+import { checkInputLimits, escapeHtml } from './core/validation.js';
+import { createWorkerRunner } from './core/worker-runner.js';
 import { renderMachineHtml, updateMachineState } from './components/machine.js';
 import { renderTreeViewer } from './components/tree-viewer.js';
 import { renderDataTable } from './components/data-table.js';
@@ -13,11 +15,556 @@ import {
   mountVisualTool,
 } from './components/previews/visual-workspace.js';
 import {
+  isSecurityTool,
+  mountSecurityTool,
+} from './components/previews/security-workspace.js';
+import {
+  isDevOpsTool,
+  mountDevOpsTool,
+} from './components/previews/devops-workspace.js';
+import {
   formatBytes,
   copyToClipboard,
   downloadFile,
 } from './core/file-utils.js';
-import { icons, getCategorySvg } from './components/icons.js';
+import { icons, getCategorySvg, getToolIcon } from './components/icons.js';
+
+const JSON_TOOL_IDS = new Set([
+  'json',
+  'json-validator',
+  'json-minifier',
+  'json-tree',
+  'json-diff',
+  'jsonpath',
+  'json-schema',
+  'json-to-ts',
+]);
+const JSON_ACTION_MAP = {
+  'Format JSON': 'Format',
+  'Minify JSON': 'Minify',
+  'Validate JSON': 'Validate',
+  'Inspect Tree': 'Inspect',
+  'Compare JSON': 'Compare',
+  'Evaluate Query': 'Query',
+  'Validate Schema': 'Validate',
+  'Generate Types': 'Generate',
+};
+const isJsonTool = (id) => JSON_TOOL_IDS.has(id);
+
+const ENCODING_TOOL_IDS = new Set([
+  'base64',
+  'base64url',
+  'base32',
+  'base58',
+  'hex',
+  'binary',
+  'ascii',
+  'unicode',
+  'html-entities',
+  'utf8-inspector',
+  'url',
+]);
+const ENCODING_ACTION_MAP = {
+  base64: { Encode: 'Encode', Decode: 'Decode' },
+  base64url: {
+    Encode: 'Encode',
+    Decode: 'Decode',
+    'Standard to Base64URL': 'Standard to Base64URL',
+  },
+  base32: { Encode: 'Encode', Decode: 'Decode' },
+  base58: { Encode: 'Encode', Decode: 'Decode' },
+  hex: { Encode: 'Encode', Decode: 'Decode' },
+  binary: { Encode: 'Text to Binary', Decode: 'Binary to Text' },
+  ascii: { Encode: 'Text to ASCII', Decode: 'ASCII to Text' },
+  unicode: {
+    'To Escapes': 'Text to Unicode',
+    'To Text': 'Unicode to Text',
+  },
+  'html-entities': { Encode: 'Encode', Decode: 'Decode' },
+  'utf8-inspector': { 'Inspect UTF-8': 'Inspect' },
+  url: { Encode: 'Encode', Decode: 'Decode' },
+};
+const ENCODING_VISIBLE_ACTIONS = {
+  base64url: ['Encode', 'Decode', 'Standard to Base64URL'],
+};
+const ENCODING_OPTIONS = {
+  base64url: [
+    {
+      id: 'padding',
+      label: 'Include Padding (=)',
+      type: 'checkbox',
+      default: false,
+    },
+  ],
+  base32: [
+    {
+      id: 'padding',
+      label: 'Include Padding (=)',
+      type: 'checkbox',
+      default: true,
+    },
+  ],
+  hex: [
+    {
+      id: 'case',
+      label: 'Case',
+      type: 'select',
+      choices: ['lowercase', 'UPPERCASE'],
+      default: 'lowercase',
+    },
+    {
+      id: 'separator',
+      label: 'Separator',
+      type: 'select',
+      choices: ['None', 'Space', 'Colon', '0x prefix'],
+      default: 'None',
+    },
+  ],
+  binary: [
+    {
+      id: 'separator',
+      label: 'Separator',
+      type: 'select',
+      choices: ['Space', 'None', 'Comma', 'Hyphen'],
+      default: 'Space',
+    },
+  ],
+  ascii: [
+    {
+      id: 'separator',
+      label: 'Separator',
+      type: 'select',
+      choices: ['Space', 'Comma', 'Newline'],
+      default: 'Space',
+    },
+  ],
+  unicode: [
+    {
+      id: 'format',
+      label: 'Format',
+      type: 'select',
+      choices: ['\\uXXXX', '\\u{XXXXX}', 'U+XXXX'],
+      default: '\\uXXXX',
+    },
+  ],
+  'html-entities': [
+    {
+      id: 'mode',
+      label: 'Encode Mode',
+      type: 'select',
+      choices: ['Special Characters', 'All Characters (Numeric)'],
+      default: 'Special Characters',
+    },
+  ],
+  url: [
+    {
+      id: 'mode',
+      label: 'Mode',
+      type: 'select',
+      choices: ['Component (encodeURIComponent)', 'Full URI (encodeURI)'],
+      default: 'Component (encodeURIComponent)',
+    },
+  ],
+};
+const isEncodingTool = (id) => ENCODING_TOOL_IDS.has(id);
+const encodingOptions = (id) => ENCODING_OPTIONS[id] || [];
+const encodingAction = (id, action) =>
+  ENCODING_ACTION_MAP[id]?.[action] || action;
+
+const NETWORKING_TOOL_IDS = new Set([
+  'http-request-builder',
+  'curl-converter',
+  'http-status-reference',
+  'http-header-inspector',
+  'user-agent-parser',
+  'ip-cidr-calculator',
+  'url-parser',
+  'query-string',
+]);
+// Code-generation tools keep dual editors; the others get an additional
+// structured panel so multi-value network results stay readable.
+const NETWORKING_STRUCTURED_TOOL_IDS = new Set([
+  'http-status-reference',
+  'http-header-inspector',
+  'user-agent-parser',
+  'ip-cidr-calculator',
+  'url-parser',
+  'query-string',
+]);
+const isNetworkingTool = (id) => NETWORKING_TOOL_IDS.has(id);
+const hasNetworkingSummary = (id) => NETWORKING_STRUCTURED_TOOL_IDS.has(id);
+
+// Conversion engines define more options than the public metadata exposes.
+// Mirror their real contracts here so the shared workspace can reach every
+// supported delimiter, typing, indentation, XML and base option.
+const CONVERSION_TOOL_IDS = new Set([
+  'json-to-csv',
+  'csv-to-json',
+  'json-to-yaml',
+  'yaml-to-json',
+  'json-to-xml',
+  'xml-to-json',
+  'number-base',
+]);
+const CONVERSION_ACTION_MAP = {
+  'json-to-csv': { 'Convert to CSV': 'Convert' },
+  'csv-to-json': { 'Convert to JSON': 'Convert' },
+  'json-to-yaml': { 'Convert to YAML': 'Convert' },
+  'yaml-to-json': { 'Convert to JSON': 'Convert' },
+  'json-to-xml': { 'Convert to XML': 'Convert' },
+  'xml-to-json': { 'Convert to JSON': 'Convert' },
+  'number-base': { 'Convert Base': 'Convert' },
+};
+const BASE_LABELS = {
+  2: '2 (Binary)',
+  8: '8 (Octal)',
+  10: '10 (Decimal)',
+  16: '16 (Hexadecimal)',
+};
+const baseChoices = () =>
+  Array.from({ length: 35 }, (_, index) => index + 2).map(
+    (base) => BASE_LABELS[base] || String(base),
+  );
+
+const CONVERSION_OPTIONS = {
+  'json-to-csv': [
+    {
+      id: 'delimiter',
+      label: 'Delimiter',
+      type: 'select',
+      choices: [',', ';', 'Tab', '|'],
+      default: ',',
+    },
+    {
+      id: 'sanitize',
+      label: 'Prevent Spreadsheet Formula Injection',
+      type: 'checkbox',
+      default: true,
+      hint: 'Prefixes formula-triggering CSV cells with a single quote for spreadsheet-safe exports. Plain numeric literals such as -1 are preserved. Raw/unsanitized CSV is not spreadsheet-safe.',
+    },
+    {
+      id: 'flatten',
+      label: 'Flatten Nested Objects',
+      type: 'checkbox',
+      default: true,
+    },
+  ],
+  'csv-to-json': [
+    {
+      id: 'dynamicTyping',
+      label: 'Auto-convert numbers & booleans',
+      type: 'checkbox',
+      default: false,
+      hint: 'Disabled by default to preserve leading zeros (e.g. "007") and numeric precision.',
+    },
+    {
+      id: 'header',
+      label: 'First row is header',
+      type: 'checkbox',
+      default: true,
+    },
+    {
+      id: 'delimiter',
+      label: 'Delimiter',
+      type: 'select',
+      choices: ['Auto', ',', ';', 'Tab', '|'],
+      default: 'Auto',
+    },
+  ],
+  'json-to-yaml': [
+    {
+      id: 'indent',
+      label: 'Indent',
+      type: 'select',
+      choices: ['2', '4'],
+      default: '2',
+    },
+  ],
+  'yaml-to-json': [
+    {
+      id: 'indent',
+      label: 'Indent',
+      type: 'select',
+      choices: ['2', '4', 'Compact'],
+      default: '2',
+    },
+  ],
+  'json-to-xml': [
+    {
+      id: 'rootElement',
+      label: 'Root Element',
+      type: 'text',
+      default: 'root',
+    },
+    {
+      id: 'declaration',
+      label: 'Include XML Declaration',
+      type: 'checkbox',
+      default: true,
+    },
+    {
+      id: 'indent',
+      label: 'Indent',
+      type: 'select',
+      choices: ['2', '4', 'Compact'],
+      default: '2',
+    },
+  ],
+  'xml-to-json': [
+    {
+      id: 'preserveAttributes',
+      label: 'Preserve Attributes (prefix @_)',
+      type: 'checkbox',
+      default: true,
+    },
+    {
+      id: 'indent',
+      label: 'Indent',
+      type: 'select',
+      choices: ['2', '4', 'Compact'],
+      default: '2',
+    },
+  ],
+  'number-base': [
+    {
+      id: 'fromBase',
+      label: 'From Base',
+      type: 'select',
+      choices: baseChoices(),
+      default: '10 (Decimal)',
+    },
+    {
+      id: 'toBase',
+      label: 'To Base',
+      type: 'select',
+      choices: baseChoices(),
+      default: '16 (Hexadecimal)',
+    },
+    {
+      id: 'uppercase',
+      label: 'Uppercase Hex / Digits',
+      type: 'checkbox',
+      default: true,
+    },
+  ],
+};
+const CONVERSION_STRUCTURED_TOOL_IDS = new Set([
+  'csv-to-json',
+  'yaml-to-json',
+  'xml-to-json',
+  'number-base',
+]);
+const isConversionTool = (id) => CONVERSION_TOOL_IDS.has(id);
+const hasConversionSummary = (id) => CONVERSION_STRUCTURED_TOOL_IDS.has(id);
+const conversionOptions = (id) => CONVERSION_OPTIONS[id] || [];
+const conversionAction = (id, action) =>
+  CONVERSION_ACTION_MAP[id]?.[action] || action;
+
+// The standalone CSV and YAML engines also define options that their public
+// metadata omitted. Mirror those contracts here so visible controls can reach
+// the real execution path without changing the engines.
+const CSV_YAML_TOOL_IDS = new Set(['csv-viewer', 'yaml-formatter']);
+const CSV_YAML_VISIBLE_ACTIONS = {
+  'csv-viewer': ['View Table'],
+  'yaml-formatter': ['Format YAML', 'Validate YAML'],
+};
+const CSV_YAML_ACTION_MAP = {
+  'yaml-formatter': { 'Format YAML': 'Format', 'Validate YAML': 'Validate' },
+};
+const CSV_YAML_OPTIONS = {
+  'csv-viewer': [
+    {
+      id: 'delimiter',
+      label: 'Delimiter',
+      type: 'select',
+      choices: ['Auto', ',', ';', 'Tab', '|'],
+      default: 'Auto',
+    },
+  ],
+  'yaml-formatter': [
+    {
+      id: 'indent',
+      label: 'Indent',
+      type: 'select',
+      choices: ['2', '4'],
+      default: '2',
+    },
+  ],
+};
+const isCsvYamlTool = (id) => CSV_YAML_TOOL_IDS.has(id);
+const csvYamlOptions = (id) => CSV_YAML_OPTIONS[id] || [];
+const csvYamlAction = (id, action) =>
+  CSV_YAML_ACTION_MAP[id]?.[action] || action;
+
+// Date & time tools share the option renderer, state protection and structured
+// result panel. The visible actions match the engine's explicit conversions.
+const DATE_TIME_TOOL_IDS = new Set([
+  'datetime-converter',
+  'date-difference',
+  'timestamp',
+]);
+const DATE_TIME_VISIBLE_ACTIONS = {
+  timestamp: ['To ISO', 'To Unix'],
+};
+const DATE_TIME_STRUCTURED_TOOL_IDS = new Set([
+  'datetime-converter',
+  'date-difference',
+]);
+const isDateTimeTool = (id) => DATE_TIME_TOOL_IDS.has(id);
+const dateTimeVisibleActions = (id, actions) =>
+  DATE_TIME_VISIBLE_ACTIONS[id] || actions;
+
+// Testing tools share the option renderer, stale-result protection, Reset and
+// structured result panel. Each visible control reaches the tool's real engine.
+const TESTING_TOOL_IDS = new Set([
+  'mime-inspector',
+  'cron-builder',
+  'mock-data-generator',
+  'qr-reader',
+  'regex',
+]);
+const isTestingTool = (id) => TESTING_TOOL_IDS.has(id);
+
+function structuredValueText(value) {
+  if (value === null || value === undefined) return '(none)';
+  if (typeof value === 'object') return JSON.stringify(value, null, 2);
+  return String(value);
+}
+
+function renderStructuredSummary(
+  container,
+  resultText,
+  { previewLimit = 0 } = {},
+) {
+  container.innerHTML = '';
+  if (!resultText || !resultText.trim()) return false;
+
+  let data;
+  try {
+    data = JSON.parse(resultText);
+  } catch {
+    return false;
+  }
+
+  const summary = document.createElement('div');
+  summary.className = 'net-summary';
+  const heading = document.createElement('h2');
+  heading.className = 'net-summary-title';
+  heading.textContent = 'Structured Result';
+  summary.appendChild(heading);
+
+  const addCopyButton = (parent, value, label) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'ghost net-summary-copy';
+    button.textContent = 'Copy';
+    button.title = `Copy ${label}`;
+    button.setAttribute('aria-label', `Copy ${label}`);
+    button.onclick = async () => {
+      const copied = await copyToClipboard(structuredValueText(value));
+      status(
+        copied
+          ? `Copied ${label}.`
+          : 'Copy failed. Check clipboard permissions.',
+        copied ? 'completed' : 'error',
+      );
+    };
+    parent.appendChild(button);
+  };
+
+  if (Array.isArray(data)) {
+    const empty = document.createElement('p');
+    empty.className = 'net-summary-empty';
+    empty.textContent = data.length ? '' : 'No matching records.';
+    if (!data.length) {
+      summary.appendChild(empty);
+      container.appendChild(summary);
+      return true;
+    }
+    const visibleRows =
+      previewLimit > 0 && data.length > previewLimit
+        ? data.slice(0, previewLimit)
+        : data;
+    const keys = Array.from(
+      new Set(
+        visibleRows.flatMap((row) =>
+          row && typeof row === 'object' ? Object.keys(row) : [],
+        ),
+      ),
+    );
+    const scroll = document.createElement('div');
+    scroll.className = 'net-summary-scroll';
+    const table = document.createElement('table');
+    table.className = 'net-summary-table';
+    const thead = document.createElement('thead');
+    const headRow = document.createElement('tr');
+    for (const key of keys) {
+      const th = document.createElement('th');
+      th.scope = 'col';
+      th.textContent = key;
+      headRow.appendChild(th);
+    }
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+    const tbody = document.createElement('tbody');
+    visibleRows.forEach((row, index) => {
+      const tr = document.createElement('tr');
+      for (const key of keys) {
+        const td = document.createElement('td');
+        td.textContent = structuredValueText(row?.[key]);
+        tr.appendChild(td);
+      }
+      const actionCell = document.createElement('td');
+      addCopyButton(actionCell, row, `row ${index + 1}`);
+      tr.appendChild(actionCell);
+      tbody.appendChild(tr);
+    });
+    const actionHeader = document.createElement('th');
+    actionHeader.scope = 'col';
+    actionHeader.textContent = 'Action';
+    headRow.appendChild(actionHeader);
+    table.appendChild(tbody);
+    scroll.appendChild(table);
+    summary.appendChild(scroll);
+    if (visibleRows.length < data.length) {
+      const notice = document.createElement('p');
+      notice.className = 'net-summary-empty';
+      notice.textContent = `Showing first ${visibleRows.length} of ${data.length} records. Full data remains in the output editor and export.`;
+      summary.appendChild(notice);
+    }
+  } else if (data && typeof data === 'object') {
+    const grid = document.createElement('div');
+    grid.className = 'net-summary-grid';
+    for (const [key, value] of Object.entries(data)) {
+      const item = document.createElement('div');
+      item.className = 'net-summary-item';
+      item.setAttribute('role', 'group');
+      item.setAttribute('aria-label', key);
+      const label = document.createElement('span');
+      label.className = 'net-summary-label';
+      label.textContent = key.replace(/([A-Z])/g, ' $1');
+      const text = document.createElement('span');
+      text.className = 'net-summary-value';
+      text.textContent = structuredValueText(value);
+      item.append(label, text);
+      addCopyButton(item, value, key);
+      grid.appendChild(item);
+    }
+    summary.appendChild(grid);
+  } else {
+    const text = document.createElement('p');
+    text.className = 'net-summary-value';
+    text.textContent = structuredValueText(data);
+    summary.appendChild(text);
+  }
+
+  container.appendChild(summary);
+  return true;
+}
+
+document.addEventListener('visibilitychange', () => {
+  document.documentElement.classList.toggle('page-hidden', document.hidden);
+});
 import { createCommandPalette } from './components/command-palette.js';
 import {
   renderAboutPage,
@@ -34,9 +581,10 @@ let recent = storageRead('df-recent', []);
 let filter = 'All tools';
 let current = null;
 let activeInfoPage = null;
-let worker = null;
-let timeout = null;
-let operation = 0;
+const runner = createWorkerRunner({
+  createWorker: () =>
+    new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }),
+});
 
 const icon = '/brand/icon.svg';
 
@@ -84,7 +632,7 @@ $('#app').innerHTML = `
 </div>
 <footer>
   <div class="footer-left">
-    <span>DEVFORGE / PRECISION DEVELOPER SUITE v1.0.4</span>
+    <span>DEVFORGE / PRECISION DEVELOPER SUITE v1.1.0</span>
     <span class="footer-dot" aria-hidden="true"></span>
     <span>100 TOOLS ONLINE</span>
   </div>
@@ -227,12 +775,7 @@ function nav() {
 }
 
 function stop() {
-  operation++;
-  if (worker) {
-    worker.terminate();
-  }
-  worker = null;
-  clearTimeout(timeout);
+  runner.stop();
 }
 
 function home() {
@@ -364,7 +907,7 @@ function renderCards() {
 </a>
 `;
 
-    el.querySelector('.tool-symbol').textContent = t.symbol;
+    el.querySelector('.tool-symbol').innerHTML = getToolIcon(t);
 
     el.querySelector('.star').onclick = (e) => {
       e.preventDefault();
@@ -480,7 +1023,7 @@ function getOpInfo(toolId, action) {
       'unicode',
     ].includes(toolId)
   ) {
-    return action.includes('Decode')
+    return action.includes('Decode') || /\bto Text$/.test(action)
       ? { type: 'decoding', inSymbol: 'ENC ➔', outSymbol: '➔ RAW' }
       : { type: 'encoding', inSymbol: 'RAW ➔', outSymbol: '➔ ENC' };
   }
@@ -519,6 +1062,11 @@ function getOpInfo(toolId, action) {
   if (toolId === 'qr-reader') {
     return { type: 'decoding', inSymbol: 'QR ➔', outSymbol: '➔ TEXT' };
   }
+  if (toolId === 'regex') {
+    return action.includes('Assert')
+      ? { type: 'verification', inSymbol: '/ PATTERN /', outSymbol: '➔ CHECK' }
+      : { type: 'inspection', inSymbol: '/ PATTERN /', outSymbol: '➔ MATCHES' };
+  }
   if (toolId === 'env-editor') {
     return { type: 'processing', inSymbol: 'ENV ➔', outSymbol: '➔ CONFIG' };
   }
@@ -538,8 +1086,38 @@ function openTool(t) {
   nav();
 
   const isFav = favorites.includes(t.id);
+  const usesSecurityWorkspace = isSecurityTool(t.id);
+  const usesDevOpsWorkspace = isDevOpsTool(t.id);
+  const usesDedicatedWorkspace =
+    usesSecurityWorkspace ||
+    usesDevOpsWorkspace ||
+    [
+      'qr-generator',
+      'password',
+      'token',
+      'nanoid',
+      'secure-random',
+      'lorem-ipsum',
+      'uuid',
+      'css-gradient',
+      'box-shadow',
+      'border-radius',
+      'color-converter',
+      'color-palette',
+      'contrast-checker',
+    ].includes(t.id);
 
-  const actionButtons = t.actions
+  const visibleActions =
+    t.id === 'json'
+      ? ['Format JSON', 'Minify JSON', 'Validate JSON']
+      : isEncodingTool(t.id)
+        ? ENCODING_VISIBLE_ACTIONS[t.id] || t.actions
+        : isCsvYamlTool(t.id)
+          ? CSV_YAML_VISIBLE_ACTIONS[t.id] || t.actions
+          : isDateTimeTool(t.id)
+            ? dateTimeVisibleActions(t.id, t.actions)
+            : t.actions;
+  const actionButtons = visibleActions
     .map(
       (a) =>
         `<button class="primary run" data-action="${a}"><span class="btn-spark">${icons.spark}</span> ${a}</button>`,
@@ -547,38 +1125,94 @@ function openTool(t) {
     .join('');
 
   let optionsHtml = '';
-  if (t.options && t.options.length > 0) {
-    optionsHtml =
-      `<div class="toolbar-options">` +
-      t.options
-        .map((opt) => {
-          if (opt.type === 'select') {
-            const choices = opt.choices
-              .map(
-                (c) =>
-                  `<option value="${c}" ${c === opt.default ? 'selected' : ''}>${c}</option>`,
-              )
-              .join('');
-            return `<label class="opt-select-label">${opt.label} <select id="opt-${opt.id}">${choices}</select></label>`;
-          }
-          if (opt.type === 'checkbox') {
-            return `<label class="opt-checkbox" title="${opt.hint || ''}"><input type="checkbox" id="opt-${opt.id}" ${opt.default ? 'checked' : ''}> ${opt.label}</label>`;
-          }
-          if (opt.type === 'text') {
-            return `<label class="opt-text-label">${opt.label} <input type="text" id="opt-${opt.id}" value="${opt.default || ''}" class="opt-input-text"></label>`;
-          }
-          return '';
-        })
-        .join('') +
-      `</div>`;
-  } else if (t.id === 'json') {
-    optionsHtml = `
-      <div class="toolbar-options">
-        <label>Indent <select id="opt-indent"><option>2</option><option>4</option><option>Tab</option></select></label>
-        <label class="opt-checkbox"><input type="checkbox" id="opt-sortKeys"> Sort Keys</label>
-      </div>
-    `;
+  if (isJsonTool(t.id)) {
+    if (t.id === 'json') {
+      optionsHtml = `
+        <div class="toolbar-options">
+          <label class="opt-select-label">Indentation
+            <select id="opt-indent">
+              <option value="2" selected>2</option>
+              <option value="4">4</option>
+              <option value="Tab">Tab</option>
+            </select>
+          </label>
+          <label class="opt-checkbox"><input type="checkbox" id="opt-sortKeys"> Sort Keys</label>
+        </div>
+      `;
+    } else if (t.id === 'jsonpath') {
+      const pathOption = t.options.find((opt) => opt.id === 'path');
+      optionsHtml = `
+        <div class="toolbar-options">
+          <label class="opt-text-label">${escapeHtml(pathOption?.label || 'JSONPath Expression')}
+            <input type="text" id="opt-path" class="opt-input-text" value="${escapeHtml(pathOption?.default || '$..*')}" aria-label="JSONPath expression" spellcheck="false">
+          </label>
+        </div>
+      `;
+    } else if (t.id === 'json-to-ts') {
+      optionsHtml = `
+        <div class="toolbar-options">
+          <label class="opt-text-label">Root Interface Name
+            <input type="text" id="opt-rootName" class="opt-input-text" value="RootObject" aria-label="Root interface name" spellcheck="false">
+          </label>
+        </div>
+      `;
+    }
+  } else if (!usesDedicatedWorkspace) {
+    const optionDefs = isEncodingTool(t.id)
+      ? encodingOptions(t.id)
+      : isConversionTool(t.id)
+        ? conversionOptions(t.id)
+        : isCsvYamlTool(t.id)
+          ? csvYamlOptions(t.id)
+          : t.options || [];
+    if (optionDefs.length > 0) {
+      optionsHtml =
+        `<div class="toolbar-options${isDateTimeTool(t.id) ? ' date-time-options' : ''}">` +
+        optionDefs
+          .map((opt) => {
+            if (opt.type === 'select') {
+              const choices = opt.choices
+                .map(
+                  (c) =>
+                    `<option value="${escapeHtml(c)}" ${c === opt.default ? 'selected' : ''}>${escapeHtml(c)}</option>`,
+                )
+                .join('');
+              return `<label class="opt-select-label" title="${escapeHtml(opt.hint || '')}">${escapeHtml(opt.label)} <select id="opt-${opt.id}">${choices}</select></label>`;
+            }
+            if (opt.type === 'checkbox') {
+              return `<label class="opt-checkbox" title="${escapeHtml(opt.hint || '')}"><input type="checkbox" id="opt-${opt.id}" ${opt.default ? 'checked' : ''}> ${escapeHtml(opt.label)}</label>`;
+            }
+            if (opt.type === 'date' || opt.type === 'time') {
+              return `<label class="opt-date-label">${escapeHtml(opt.label)} <input type="${opt.type}" id="opt-${opt.id}" value="${escapeHtml(opt.default || '')}" aria-label="${escapeHtml(opt.label)}"></label>`;
+            }
+            if (opt.type === 'text') {
+              return `<label class="opt-text-label" title="${escapeHtml(opt.hint || '')}">${escapeHtml(opt.label)} <input type="text" id="opt-${opt.id}" value="${escapeHtml(opt.default || '')}" class="opt-input-text" aria-label="${escapeHtml(opt.label)}"></label>`;
+            }
+            return '';
+          })
+          .join('') +
+        `</div>`;
+    }
   }
+
+  const secondaryDocument = {
+    'json-diff': {
+      label: 'MODIFIED JSON',
+      ariaLabel: 'Modified JSON input',
+      placeholder: 'Paste the modified JSON document…',
+    },
+    'json-schema': {
+      label: 'JSON SCHEMA',
+      ariaLabel: 'JSON Schema input',
+      placeholder: 'Paste the JSON Schema document…',
+    },
+  }[t.id];
+  const secondaryHtml = secondaryDocument
+    ? `<div class="json-secondary-field">
+        <label for="secondary-input">${secondaryDocument.label}</label>
+        <textarea id="secondary-input" aria-label="${secondaryDocument.ariaLabel}" spellcheck="false" placeholder="${secondaryDocument.placeholder}"></textarea>
+      </div>`
+    : '';
 
   let viewTabsHtml = '';
   if (t.id === 'json-tree') {
@@ -613,10 +1247,10 @@ function openTool(t) {
 
   $('#main').innerHTML = `
 <nav class="breadcrumb-bar" aria-label="Breadcrumb">
-  <a class="back" href="#">← Tool directory</a>
-  <span class="bc-sep">/</span>
+  <a class="back" href="/">← Tool directory</a>
+  <span class="bc-sep" aria-hidden="true">/</span>
   <span class="bc-cat">${t.category}</span>
-  <span class="bc-sep">/</span>
+  <span class="bc-sep" aria-hidden="true">/</span>
   <span class="bc-cur">${t.name}</span>
 </nav>
 
@@ -635,20 +1269,30 @@ function openTool(t) {
   ${renderMachineHtml()}
 </section>
 
-<div class="toolbar">
+${
+  usesDedicatedWorkspace
+    ? ''
+    : `<div class="toolbar">
   <div class="actions">${actionButtons}</div>
   ${optionsHtml}
   <div class="toolbar-secondary">
     <button id="example" class="ghost" title="Load sample input for this tool">Example</button>
-    <label class="ghost file" title="Upload local file"><span class="btn-icon">${icons.upload}</span> Import<input id="file" type="file" hidden></label>
+    ${isDateTimeTool(t.id) && t.id !== 'date-difference' ? '<button id="now" class="ghost" title="Load current UTC time">Now</button>' : ''}
+    <label class="ghost file" title="Upload local file"><span class="btn-icon">${icons.upload}</span> Import<input id="file" type="file" hidden ${t.id === 'qr-reader' ? 'accept="image/*"' : ''}></label>
     <button id="clear" class="ghost" title="Clear inputs and outputs"><span class="btn-icon">${icons.clear}</span> Clear</button>
+    ${isEncodingTool(t.id) ? '<button id="swap" class="ghost" title="Swap input and output values">⇄ Swap</button>' : t.id === 'number-base' ? '<button id="swap" class="ghost" title="Swap source and destination bases">⇄ Swap Bases</button>' : ''}
+    ${isJsonTool(t.id) || isEncodingTool(t.id) || isNetworkingTool(t.id) || isConversionTool(t.id) || isCsvYamlTool(t.id) || isDateTimeTool(t.id) || isTestingTool(t.id) ? '<button id="reset" class="ghost" title="Restore default options and clear results">Reset</button>' : ''}
   </div>
-</div>
+</div>`
+}
 
 ${viewTabsHtml}
 <div id="interactive-container" class="interactive-view-container" style="display:none;"></div>
 
-<div class="editors" id="editors-area">
+${
+  usesDedicatedWorkspace
+    ? ''
+    : `<div class="editors" id="editors-area">
   <section class="editor-panel" id="panel-input">
     <div class="editor-head">
       <div class="editor-head-left">
@@ -662,8 +1306,9 @@ ${viewTabsHtml}
     </div>
     <div class="editor-drop-zone">
       <div class="line-numbers" id="in-lines">1</div>
-      <textarea id="input" aria-label="Tool input" spellcheck="false" placeholder="Enter input data here or click 'Example' above…"></textarea>
+      <textarea id="input" aria-label="Tool input" spellcheck="false" placeholder="${t.id === 'date-difference' ? 'Optional raw JSON with start/end, or two ISO dates…' : t.id === 'mime-inspector' ? 'Enter hex byte pairs, text:…, or import a binary file…' : t.id === 'cron-builder' ? 'Enter a five-field cron expression, for example 0 9 * * 1-5…' : t.id === 'mock-data-generator' ? 'Enter a JSON configuration with count, seed and schema…' : t.id === 'qr-reader' ? 'Import a QR image or paste a data:image URL…' : t.id === 'regex' ? 'Enter a JSON configuration with pattern, flags and text…' : "Enter input data here or click 'Example' above…"}"></textarea>
     </div>
+    ${secondaryHtml}
     <div class="editor-foot">
       <span class="cursor-pos" id="in-cursor">Ln 1, Col 1</span>
     </div>
@@ -691,7 +1336,8 @@ ${viewTabsHtml}
     </div>
   </section>
 </div>
-<p id="status" role="status">Ready. Processing takes place strictly in your browser.</p>
+<p id="status" role="status">Ready. Processing takes place strictly in your browser.</p>`
+}
 `;
 
   // Favorite toggle in workspace
@@ -706,8 +1352,24 @@ ${viewTabsHtml}
     nav();
   };
 
+  if (usesSecurityWorkspace) {
+    mountSecurityTool($('#interactive-container'), t);
+    return;
+  }
+
+  if (usesDevOpsWorkspace) {
+    mountDevOpsTool($('#interactive-container'), t);
+    return;
+  }
+
+  if (usesDedicatedWorkspace) {
+    mountVisualTool($('#interactive-container'), t);
+    return;
+  }
+
   const input = $('#input');
   enhanceTextareaKeyboard(input);
+  const secondaryInput = $('#secondary-input');
   const output = $('#output');
   const inLines = $('#in-lines');
   const outLines = $('#out-lines');
@@ -717,6 +1379,122 @@ ${viewTabsHtml}
   const outCursor = $('#out-cursor');
   const interactiveContainer = $('#interactive-container');
   const editorsArea = $('#editors-area');
+  let importedBytes = null;
+  let importedQrPixels = null;
+  const usesStaleProtection =
+    isJsonTool(t.id) ||
+    isEncodingTool(t.id) ||
+    isNetworkingTool(t.id) ||
+    isConversionTool(t.id) ||
+    isCsvYamlTool(t.id) ||
+    isDateTimeTool(t.id) ||
+    isTestingTool(t.id);
+
+  function clearWorkspaceResult(
+    message = 'Ready.',
+    state = 'idle',
+    opType = 'processing',
+    opDetail = null,
+  ) {
+    if (!usesStaleProtection) return;
+    stop();
+    output.value = '';
+    updateLineNumbers(output, outLines);
+    updateStats('', outCount);
+    interactiveContainer.innerHTML = '';
+    interactiveContainer.style.display = 'none';
+    editorsArea.style.display = 'grid';
+    status(message, state, opType, opDetail);
+  }
+
+  function loadImageElement(src) {
+    return new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () =>
+        reject(new Error('The image could not be decoded.'));
+      image.src = src;
+    });
+  }
+
+  function extractImagePixels(image, label) {
+    const width = image.naturalWidth || image.width;
+    const height = image.naturalHeight || image.height;
+    if (!width || !height) {
+      throw new Error('The image has no usable dimensions.');
+    }
+    if (width * height > 4_000_000) {
+      throw new Error('Image exceeds the four-megapixel safety limit.');
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (!context) {
+      throw new Error('Canvas image extraction is unavailable.');
+    }
+    context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, width, height);
+    return { imageData: pixels.data, width, height, label };
+  }
+
+  async function prepareQrPixels() {
+    const text = input.value.trim();
+    if (importedQrPixels || !text.startsWith('data:image/')) return;
+    importedQrPixels = extractImagePixels(
+      await loadImageElement(text),
+      'data URL',
+    );
+  }
+
+  function applyJsonDocument(value) {
+    if (t.id === 'date-difference' && value.trim()) {
+      try {
+        const parsed = JSON.parse(value);
+        if (
+          parsed &&
+          typeof parsed === 'object' &&
+          'start' in parsed &&
+          'end' in parsed
+        ) {
+          const startEl = $('#opt-start');
+          const endEl = $('#opt-end');
+          if (startEl) startEl.value = String(parsed.start ?? '');
+          if (endEl) endEl.value = String(parsed.end ?? '');
+          clearWorkspaceResult('Input changed. Run the tool again.', 'idle');
+          return;
+        }
+      } catch {
+        // Fall through to the literal input value.
+      }
+    }
+    const pairKeys = {
+      'json-diff': ['original', 'modified'],
+      'json-schema': ['data', 'schema'],
+    };
+    const keys = pairKeys[t.id];
+    if (keys && secondaryInput && value.trim()) {
+      try {
+        const parsed = JSON.parse(value);
+        if (
+          parsed &&
+          typeof parsed === 'object' &&
+          keys[0] in parsed &&
+          keys[1] in parsed
+        ) {
+          input.value = JSON.stringify(parsed[keys[0]], null, 2);
+          secondaryInput.value = JSON.stringify(parsed[keys[1]], null, 2);
+          input.dispatchEvent(new Event('input'));
+          secondaryInput.dispatchEvent(new Event('input'));
+          return;
+        }
+      } catch {
+        // Fall through to the literal input value.
+      }
+    }
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+  }
 
   function updateLineNumbers(textarea, lineEl) {
     const lineCount = (textarea.value.match(/\n/g) || []).length + 1;
@@ -747,7 +1525,17 @@ ${viewTabsHtml}
     updateLineNumbers(input, inLines);
     updateStats(input.value, inCount);
     updateCursorPos(input, inCursor);
+    if (t.id === 'mime-inspector') importedBytes = null;
+    if (t.id === 'qr-reader') importedQrPixels = null;
+    if (usesStaleProtection)
+      clearWorkspaceResult('Input changed. Run the tool again.');
   };
+
+  if (secondaryInput) {
+    secondaryInput.addEventListener('input', () =>
+      clearWorkspaceResult('Secondary input changed. Run the tool again.'),
+    );
+  }
 
   input.addEventListener('keyup', () => updateCursorPos(input, inCursor));
   input.addEventListener('click', () => updateCursorPos(input, inCursor));
@@ -795,7 +1583,39 @@ ${viewTabsHtml}
     };
   });
 
+  if (usesStaleProtection) {
+    document
+      .querySelectorAll('.toolbar-options input, .toolbar-options select')
+      .forEach((control) => {
+        for (const eventName of ['input', 'change']) {
+          control.addEventListener(eventName, () =>
+            clearWorkspaceResult('Options changed. Run the tool again.'),
+          );
+        }
+      });
+  }
+
+  const customVisualGenerators = [
+    'flexbox-playground',
+    'cubic-bezier',
+    'css-grid',
+    'css-transform',
+    'css-filter',
+    'css-unit-converter',
+    'css-animation',
+    'color-palette',
+    'contrast-checker',
+    'svg-optimizer',
+    'svg-preview',
+  ];
   if (isVisualTool(t.id)) {
+    if (customVisualGenerators.includes(t.id) && editorsArea) {
+      editorsArea.style.display = 'none';
+    }
+    if (customVisualGenerators.includes(t.id)) {
+      const tb = $('.toolbar');
+      if (tb) tb.style.display = 'none';
+    }
     mountVisualTool(interactiveContainer, t, input, output, () => {
       updateLineNumbers(output, outLines);
       updateStats(output.value, outCount);
@@ -805,13 +1625,27 @@ ${viewTabsHtml}
   }
 
   $('#example').onclick = () => {
-    input.value = t.example;
-    input.dispatchEvent(new Event('input'));
+    applyJsonDocument(t.example);
   };
 
   $('#clear').onclick = () => {
     stop();
+    importedBytes = null;
     input.value = '';
+    if (t.id === 'mime-inspector') {
+      const filenameEl = $('#opt-filename');
+      if (filenameEl) filenameEl.value = '';
+    }
+    if (secondaryInput) secondaryInput.value = '';
+    if (isDateTimeTool(t.id)) {
+      document
+        .querySelectorAll(
+          '.toolbar-options input[type="date"], .toolbar-options input[type="time"]',
+        )
+        .forEach((control) => {
+          control.value = '';
+        });
+    }
     output.value = '';
     interactiveContainer.innerHTML = '';
     interactiveContainer.style.display = 'none';
@@ -822,6 +1656,100 @@ ${viewTabsHtml}
     status('Ready.', 'idle');
   };
 
+  const nowButton = $('#now');
+  if (nowButton) {
+    nowButton.onclick = () => {
+      stop();
+      const unitId =
+        t.id === 'datetime-converter' ? 'timestampUnit' : 'inputUnit';
+      const unit = $(`#opt-${unitId}`)?.value || 'Auto';
+      const nowMs = Date.now();
+      input.value =
+        unit === 'Milliseconds'
+          ? String(nowMs)
+          : unit === 'Microseconds'
+            ? String(BigInt(nowMs) * 1000n)
+            : unit === 'Nanoseconds'
+              ? String(BigInt(nowMs) * 1_000_000n)
+              : String(Math.floor(nowMs / 1000));
+      input.dispatchEvent(new Event('input'));
+      updateLineNumbers(input, inLines);
+      updateStats(input.value, inCount);
+      updateCursorPos(input, inCursor);
+      status('Current UTC time loaded. Run the tool again.', 'idle');
+    };
+  }
+
+  const resetButton = $('#reset');
+  if (resetButton) {
+    resetButton.onclick = () => {
+      stop();
+      importedBytes = null;
+      input.value = '';
+      if (secondaryInput) secondaryInput.value = '';
+      output.value = '';
+      if (t.id === 'json') {
+        const indentEl = $('#opt-indent');
+        const sortKeysEl = $('#opt-sortKeys');
+        if (indentEl) indentEl.value = '2';
+        if (sortKeysEl) sortKeysEl.checked = false;
+      } else if (
+        isEncodingTool(t.id) ||
+        isNetworkingTool(t.id) ||
+        isConversionTool(t.id) ||
+        isCsvYamlTool(t.id) ||
+        isDateTimeTool(t.id) ||
+        isTestingTool(t.id)
+      ) {
+        const defaults = isEncodingTool(t.id)
+          ? encodingOptions(t.id)
+          : isConversionTool(t.id)
+            ? conversionOptions(t.id)
+            : isCsvYamlTool(t.id)
+              ? csvYamlOptions(t.id)
+              : t.options || [];
+        for (const opt of defaults) {
+          const el = $(`#opt-${opt.id}`);
+          if (!el) continue;
+          if (opt.type === 'checkbox') el.checked = Boolean(opt.default);
+          else el.value = opt.default;
+        }
+      }
+      input.dispatchEvent(new Event('input'));
+      updateLineNumbers(output, outLines);
+      updateStats('', outCount);
+      clearWorkspaceResult('Defaults restored.');
+    };
+  }
+
+  const swapButton = $('#swap');
+  if (swapButton) {
+    swapButton.onclick = () => {
+      stop();
+      if (t.id === 'number-base') {
+        const fromEl = $('#opt-fromBase');
+        const toEl = $('#opt-toBase');
+        if (fromEl && toEl) {
+          const previousFrom = fromEl.value;
+          fromEl.value = toEl.value;
+          toEl.value = previousFrom;
+        }
+        clearWorkspaceResult('Bases swapped. Run the tool again.');
+        return;
+      }
+      const previousInput = input.value;
+      input.value = output.value;
+      output.value = previousInput;
+      updateLineNumbers(input, inLines);
+      updateStats(input.value, inCount);
+      updateCursorPos(input, inCursor);
+      updateLineNumbers(output, outLines);
+      updateStats(output.value, outCount);
+      updateCursorPos(output, outCursor);
+      status('Input and output swapped. Run the tool again.', 'idle');
+    };
+  }
+
   $('#file').onchange = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -831,8 +1759,58 @@ ${viewTabsHtml}
       return;
     }
 
-    input.value = await file.text();
-    input.dispatchEvent(new Event('input'));
+    if (t.id === 'qr-reader') {
+      if (!file.type.startsWith('image/')) {
+        status('Select an image file.', 'error');
+        e.target.value = '';
+        return;
+      }
+      const objectUrl = URL.createObjectURL(file);
+      try {
+        const image = await loadImageElement(objectUrl);
+        const pixels = extractImagePixels(image, file.name);
+        input.value = `Loaded image: ${file.name} (${pixels.width}x${pixels.height})`;
+        input.dispatchEvent(new Event('input'));
+        importedQrPixels = pixels;
+        updateLineNumbers(input, inLines);
+        updateStats(input.value, inCount);
+        updateCursorPos(input, inCursor);
+        status(
+          `Imported ${file.name} (${formatBytes(file.size)}). Run Decode QR Code to scan.`,
+          'idle',
+        );
+      } catch (error) {
+        status(`Error: ${error.message}`, 'error');
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+        e.target.value = '';
+      }
+      return;
+    }
+
+    if (t.id === 'mime-inspector') {
+      const buffer = await file.arrayBuffer();
+      const previewBytes = Array.from(new Uint8Array(buffer).slice(0, 64));
+      const preview = previewBytes
+        .map((byte) => byte.toString(16).padStart(2, '0').toUpperCase())
+        .join(' ');
+      input.value = file.size > 64 ? `${preview} …` : preview;
+      input.dispatchEvent(new Event('input'));
+      importedBytes = new Uint8Array(buffer);
+      const filenameEl = $('#opt-filename');
+      if (filenameEl) filenameEl.value = file.name;
+      updateLineNumbers(input, inLines);
+      updateStats(input.value, inCount);
+      updateCursorPos(input, inCursor);
+      status(
+        `Imported ${file.name} (${formatBytes(file.size)}). Run Inspect Bytes to analyze.`,
+        'idle',
+      );
+      e.target.value = '';
+      return;
+    }
+
+    applyJsonDocument(await file.text());
   };
 
   $('#copy').onclick = async () => {
@@ -851,28 +1829,61 @@ ${viewTabsHtml}
     let ext = 'txt';
     let mime = 'text/plain';
 
-    if (
+    if (t.id === 'mock-data-generator') {
+      const format = $('#opt-format')?.value;
+      if (format === 'CSV (Sanitized)') {
+        ext = 'csv';
+        mime = 'text/csv';
+      } else if (format === 'SQL INSERT Statements') {
+        ext = 'sql';
+        mime = 'application/sql';
+      } else {
+        ext = 'json';
+        mime = 'application/json';
+      }
+    } else if (
       t.id === 'json' ||
-      t.id.startsWith('json-') ||
+      (t.id.startsWith('json-') &&
+        t.id !== 'json-to-ts' &&
+        !isConversionTool(t.id)) ||
+      t.id === 'jsonpath' ||
       t.id === 'yaml-to-json' ||
       t.id === 'csv-to-json' ||
       t.id === 'xml-to-json' ||
       t.id === 'url-parser' ||
+      t.id === 'http-status-reference' ||
+      t.id === 'http-header-inspector' ||
+      t.id === 'user-agent-parser' ||
+      t.id === 'ip-cidr-calculator' ||
+      t.id === 'query-string' ||
       t.id === 'number-base' ||
       t.id === 'utf8-inspector' ||
       t.id === 'multi-hash' ||
       t.id === 'jwt-decoder' ||
       t.id === 'password-strength' ||
-      t.id === 'aes-encrypt'
+      t.id === 'aes-encrypt' ||
+      t.id === 'datetime-converter' ||
+      t.id === 'date-difference' ||
+      t.id === 'mime-inspector' ||
+      t.id === 'cron-builder' ||
+      t.id === 'qr-reader' ||
+      t.id === 'regex'
     ) {
       ext = 'json';
       mime = 'application/json';
-    } else if (t.id === 'json-to-csv' || t.id === 'csv-viewer') {
+    } else if (t.id === 'json-to-csv') {
       ext = 'csv';
       mime = 'text/csv';
-    } else if (t.id === 'json-to-yaml' || t.id === 'yaml-formatter') {
+    } else if (t.id === 'csv-viewer') {
+      ext = 'json';
+      mime = 'application/json';
+    } else if (t.id === 'json-to-yaml') {
       ext = 'yaml';
       mime = 'text/yaml';
+    } else if (t.id === 'yaml-formatter') {
+      const isValidationMessage = output.value === 'Valid YAML document.';
+      ext = isValidationMessage ? 'txt' : 'yaml';
+      mime = isValidationMessage ? 'text/plain' : 'text/yaml';
     } else if (t.id === 'json-to-xml') {
       ext = 'xml';
       mime = 'application/xml';
@@ -890,7 +1901,7 @@ ${viewTabsHtml}
     } else if (t.id === 'js-formatter' || t.id === 'js-minifier') {
       ext = 'js';
       mime = 'application/javascript';
-    } else if (t.id === 'ts-formatter') {
+    } else if (t.id === 'ts-formatter' || t.id === 'json-to-ts') {
       ext = 'ts';
       mime = 'application/typescript';
     } else if (t.id === 'sql-formatter') {
@@ -905,116 +1916,187 @@ ${viewTabsHtml}
     }
 
     downloadFile(
-      output.value || input.value,
       `${t.id}-export.${ext}`,
+      output.value || input.value,
       `${mime};charset=utf-8`,
     );
   };
 
   // Run operation
   document.querySelectorAll('button.run').forEach((btn) => {
-    btn.onclick = () => {
+    btn.onclick = async () => {
       stop();
       const action = btn.dataset.action;
-      const opInfo = getOpInfo(t.id, action);
+      const engineAction = isJsonTool(t.id)
+        ? JSON_ACTION_MAP[action] || action
+        : isEncodingTool(t.id)
+          ? encodingAction(t.id, action)
+          : isConversionTool(t.id)
+            ? conversionAction(t.id, action)
+            : isCsvYamlTool(t.id)
+              ? csvYamlAction(t.id, action)
+              : action;
+      const opInfo = getOpInfo(t.id, engineAction);
       status('Processing locally…', 'processing', opInfo.type, opInfo);
 
-      const opts = {};
-      if (t.options) {
-        for (const opt of t.options) {
-          const el = $(`#opt-${opt.id}`);
-          if (el) {
-            opts[opt.id] = opt.type === 'checkbox' ? el.checked : el.value;
-          }
+      if (usesStaleProtection) {
+        try {
+          checkInputLimits(input.value);
+          if (secondaryInput) checkInputLimits(secondaryInput.value);
+        } catch (error) {
+          const message = `Error: ${error.message}`;
+          clearWorkspaceResult(message, 'error', opInfo.type, opInfo);
+          return;
         }
       }
+
+      if (t.id === 'qr-reader') {
+        try {
+          await prepareQrPixels();
+        } catch (error) {
+          clearWorkspaceResult(
+            `Error: ${error.message}`,
+            'error',
+            opInfo.type,
+            opInfo,
+          );
+          return;
+        }
+      }
+
+      const opts = {};
+      const optionDefs = isEncodingTool(t.id)
+        ? encodingOptions(t.id)
+        : isConversionTool(t.id)
+          ? conversionOptions(t.id)
+          : isCsvYamlTool(t.id)
+            ? csvYamlOptions(t.id)
+            : t.options || [];
+      for (const opt of optionDefs) {
+        const el = $(`#opt-${opt.id}`);
+        if (el) {
+          opts[opt.id] = opt.type === 'checkbox' ? el.checked : el.value;
+        }
+      }
+      if (t.id === 'mime-inspector' && importedBytes) {
+        opts.rawBytes = importedBytes;
+      }
+      if (t.id === 'qr-reader' && importedQrPixels) {
+        opts.imageData = importedQrPixels.imageData;
+        opts.width = importedQrPixels.width;
+        opts.height = importedQrPixels.height;
+      }
       const indentEl = $('#opt-indent');
-      if (indentEl) {
-        opts.indent = indentEl.value === 'Tab' ? '\t' : Number(indentEl.value);
+      if (indentEl && !isConversionTool(t.id) && t.id !== 'yaml-formatter') {
+        opts.indent =
+          t.id === 'json'
+            ? indentEl.value
+            : indentEl.value === 'Tab'
+              ? '\t'
+              : Number(indentEl.value);
       }
       const sortKeysEl = $('#opt-sortKeys');
       if (sortKeysEl) {
         opts.sortKeys = sortKeysEl.checked;
       }
+      const rootNameEl = $('#opt-rootName');
+      if (rootNameEl) {
+        opts.rootName = rootNameEl.value;
+      }
 
-      worker = new Worker(new URL('./worker.js', import.meta.url), {
-        type: 'module',
-      });
-      const currentOp = operation;
+      const jsonWorkerArg =
+        t.id === 'jsonpath'
+          ? $('#opt-path')?.value
+          : secondaryInput
+            ? secondaryInput.value
+            : undefined;
 
-      worker.onmessage = (e) => {
-        if (currentOp !== operation) return;
-        clearTimeout(timeout);
-        const { result, error, meta } = e.data;
+      const handleError = (message) => {
+        if (usesStaleProtection)
+          clearWorkspaceResult(message, 'error', opInfo.type, opInfo);
+        else status(message, 'error', opInfo.type, opInfo);
+      };
 
-        if (error) {
-          status(`Error: ${error}`, 'error', opInfo.type, opInfo);
-        } else {
-          output.value = result;
-          updateLineNumbers(output, outLines);
-          updateStats(result, outCount);
-          status(
-            `Completed in ${meta?.timeMs || 0} ms.`,
-            'completed',
-            opInfo.type,
-            opInfo,
-          );
-
-          if (t.id === 'json-tree') {
+      const timeLimit = t.id === 'regex' ? 1200 : 25000;
+      runner.run(
+        {
+          id: t.id,
+          input: input.value,
+          action: engineAction,
+          options: opts,
+          indent: opts.indent || 2,
+          secondaryInput: jsonWorkerArg,
+        },
+        {
+          onResult: (result, meta) => {
+            output.value = result;
+            updateLineNumbers(output, outLines);
+            updateStats(result, outCount);
+            let completionMessage = `Completed in ${meta?.timeMs || 0} ms.`;
+            let completionState = 'completed';
             try {
-              renderTreeViewer(interactiveContainer, JSON.parse(result));
-              interactiveContainer.style.display = 'block';
+              const parsedResult = JSON.parse(result);
+              const assertion = parsedResult?.assertion;
+              if (t.id === 'json-schema' && parsedResult?.state) {
+                completionMessage = `Completed: ${parsedResult.state} in ${meta?.timeMs || 0} ms.`;
+                completionState =
+                  parsedResult.state === 'VALID' ? 'completed' : 'error';
+              } else if (assertion?.status === 'passed') {
+                completionMessage = `Assertion passed in ${meta?.timeMs || 0} ms.`;
+              } else if (assertion?.status === 'failed') {
+                completionMessage = `Assertion failed in ${meta?.timeMs || 0} ms.`;
+                completionState = 'error';
+              }
             } catch {}
-          } else if (t.id === 'csv-viewer') {
-            try {
-              const parsed = JSON.parse(result);
-              renderDataTable(
+            status(completionMessage, completionState, opInfo.type, opInfo);
+
+            if (t.id === 'json-tree') {
+              try {
+                renderTreeViewer(interactiveContainer, JSON.parse(input.value));
+                interactiveContainer.style.display = 'block';
+              } catch {}
+            } else if (t.id === 'csv-viewer') {
+              try {
+                const rawCsv =
+                  input.value.charCodeAt(0) === 0xfeff
+                    ? input.value.slice(1)
+                    : input.value;
+                renderDataTable(interactiveContainer, rawCsv, opts.delimiter);
+                interactiveContainer.style.display = 'block';
+                editorsArea.style.display = 'none';
+              } catch {}
+            } else if (t.id === 'markdown-preview') {
+              interactiveContainer.innerHTML = `<div class="rendered-markdown-body">${result}</div>`;
+              interactiveContainer.style.display = 'block';
+            } else if (t.id === 'html-preview') {
+              interactiveContainer.innerHTML = `<iframe sandbox="" class="preview-sandbox-iframe" srcdoc="${result.replace(/"/g, '&quot;')}"></iframe>`;
+              interactiveContainer.style.display = 'block';
+            } else if (
+              (isNetworkingTool(t.id) && hasNetworkingSummary(t.id)) ||
+              (isConversionTool(t.id) && hasConversionSummary(t.id)) ||
+              (isDateTimeTool(t.id) &&
+                DATE_TIME_STRUCTURED_TOOL_IDS.has(t.id)) ||
+              (isTestingTool(t.id) &&
+                (t.id === 'mime-inspector' ||
+                  t.id === 'cron-builder' ||
+                  t.id === 'mock-data-generator' ||
+                  t.id === 'qr-reader' ||
+                  t.id === 'regex'))
+            ) {
+              const hasSummary = renderStructuredSummary(
                 interactiveContainer,
-                parsed.headers,
-                parsed.rows,
+                result,
+                t.id === 'mock-data-generator' ? { previewLimit: 20 } : {},
               );
-              interactiveContainer.style.display = 'block';
-              editorsArea.style.display = 'none';
-            } catch {}
-          } else if (t.id === 'markdown-preview') {
-            interactiveContainer.innerHTML = `<div class="rendered-markdown-body">${result}</div>`;
-            interactiveContainer.style.display = 'block';
-          } else if (t.id === 'html-preview') {
-            interactiveContainer.innerHTML = `<iframe sandbox="" class="preview-sandbox-iframe" srcdoc="${result.replace(/"/g, '&quot;')}"></iframe>`;
-            interactiveContainer.style.display = 'block';
-          }
-        }
-      };
-
-      worker.onerror = (err) => {
-        if (currentOp !== operation) return;
-        clearTimeout(timeout);
-        status(
-          `Worker Error: ${err.message || 'Execution failed'}`,
-          'error',
-          opInfo.type,
-          opInfo,
-        );
-      };
-
-      const timeLimit = t.id === 'regex' ? 2000 : 25000;
-      timeout = setTimeout(() => {
-        stop();
-        status(
-          'Operation exceeded the safety time limit.',
-          'error',
-          opInfo.type,
-          opInfo,
-        );
-      }, timeLimit);
-
-      worker.postMessage({
-        id: t.id,
-        input: input.value,
-        action: action,
-        options: opts,
-        indent: opts.indent || 2,
-      });
+              interactiveContainer.style.display = hasSummary
+                ? 'block'
+                : 'none';
+            }
+          },
+          onError: handleError,
+        },
+        timeLimit,
+      );
     };
   });
 }

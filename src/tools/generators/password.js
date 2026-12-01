@@ -28,80 +28,49 @@ export function getSecureRandomInt(max) {
   }
 }
 
-export function generatePassword(options = {}) {
-  const length = Number(options.length || 20);
-  if (!Number.isInteger(length) || length < 8 || length > 128) {
-    throw new Error('Password length must be an integer between 8 and 128.');
-  }
-
-  const useUpper = options.uppercase !== false;
-  const useLower = options.lowercase !== false;
-  const useNums = options.numbers !== false;
-  const useSymbols = options.symbols !== false;
-
-  if (!useUpper && !useLower && !useNums && !useSymbols) {
+function passwordGroups(options) {
+  const selected = Object.entries(CHAR_SETS).filter(
+    ([name]) => options[name] !== false,
+  );
+  if (selected.length === 0) {
     throw new Error('At least one character category must be enabled.');
   }
-
-  let pool = '';
-  const guaranteed = [];
-
-  const avoidAmbiguous = Boolean(options.excludeAmbiguous);
-  const customExclude = String(options.customExclude || '');
-
-  const filterChars = (setStr) => {
-    let s = setStr;
-    if (avoidAmbiguous) {
-      s = s
-        .split('')
-        .filter((c) => !AMBIGUOUS_CHARS.includes(c))
-        .join('');
-    }
-    if (customExclude) {
-      s = s
-        .split('')
-        .filter((c) => !customExclude.includes(c))
-        .join('');
-    }
-    return s;
-  };
-
-  if (useUpper) {
-    const s = filterChars(CHAR_SETS.uppercase);
-    if (s) {
-      pool += s;
-      guaranteed.push(s[getSecureRandomInt(s.length)]);
-    }
-  }
-  if (useLower) {
-    const s = filterChars(CHAR_SETS.lowercase);
-    if (s) {
-      pool += s;
-      guaranteed.push(s[getSecureRandomInt(s.length)]);
-    }
-  }
-  if (useNums) {
-    const s = filterChars(CHAR_SETS.numbers);
-    if (s) {
-      pool += s;
-      guaranteed.push(s[getSecureRandomInt(s.length)]);
-    }
-  }
-  if (useSymbols) {
-    const s = filterChars(CHAR_SETS.symbols);
-    if (s) {
-      pool += s;
-      guaranteed.push(s[getSecureRandomInt(s.length)]);
-    }
-  }
-
-  if (!pool) {
+  const excluded = new Set([
+    ...(options.excludeAmbiguous ? AMBIGUOUS_CHARS : ''),
+    ...String(options.customExclude ?? ''),
+  ]);
+  const groups = selected
+    .map(([, group]) =>
+      [...group].filter((character) => !excluded.has(character)).join(''),
+    )
+    .filter(Boolean);
+  if (groups.length === 0) {
     throw new Error(
       'Impossible configuration: All character sets have been disabled or excluded.',
     );
   }
+  return groups;
+}
 
-  const chars = [...guaranteed];
+export function estimatePasswordEntropy(length, options) {
+  const groups = passwordGroups(options);
+  const pooledLength = groups.reduce((total, group) => total + group.length, 0);
+  // Count the draws before shuffling for a lower bound on per-password entropy.
+  const guaranteed = groups.reduce(
+    (bits, group) => bits + Math.log2(group.length),
+    0,
+  );
+  return guaranteed + (length - groups.length) * Math.log2(pooledLength);
+}
+
+export function generatePassword(options = {}) {
+  const length = Number(options.length ?? 20);
+  if (!Number.isInteger(length) || length < 8 || length > 128) {
+    throw new Error('Password length must be an integer between 8 and 128.');
+  }
+  const groups = passwordGroups(options);
+  const pool = groups.join('');
+  const chars = groups.map((group) => group[getSecureRandomInt(group.length)]);
   while (chars.length < length) {
     chars.push(pool[getSecureRandomInt(pool.length)]);
   }
@@ -170,11 +139,11 @@ export const passwordGeneratorTool = {
     },
   ],
   run: (input, action = 'Generate Passwords', options = {}) => {
-    let count = Number(options.count || 5);
+    let count = Number(options.count ?? 5);
     if (input && Number.isInteger(Number(input.trim()))) {
       count = Number(input.trim());
     }
-    if (count < 1 || count > 100) {
+    if (!Number.isInteger(count) || count < 1 || count > 100) {
       throw new Error('Count must be between 1 and 100.');
     }
 

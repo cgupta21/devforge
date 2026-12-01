@@ -1,7 +1,7 @@
 /**
  * DevForge Zero-Dependency Preview Server
  * Provides a minimal static file server for lightweight local preview.
- * NOTE: For full Phase 2 functionality with package resolution (papaparse, yaml, ajv,
+ * NOTE: For full Phase 2 functionality with package resolution (papaparse, yaml,
  * jsonpath-plus, fast-xml-parser), use `npm run dev` (Vite).
  */
 

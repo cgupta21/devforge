@@ -7,6 +7,17 @@
 import Papa from 'papaparse';
 import { sanitizeCsvCell } from '../../core/validation.js';
 
+function serializeNestedValues(row) {
+  const result = {};
+  for (const [key, value] of Object.entries(row)) {
+    result[key] =
+      value !== null && typeof value === 'object'
+        ? JSON.stringify(value)
+        : value;
+  }
+  return result;
+}
+
 export function flattenObject(obj, prefix = '') {
   const result = {};
   for (const key of Object.keys(obj)) {
@@ -84,11 +95,13 @@ export const jsonToCsvTool = {
       if (typeof row !== 'object' || row === null) {
         return { value: row };
       }
-      const flattened = shouldFlatten ? flattenObject(row) : row;
-      if (!shouldSanitize) return flattened;
+      const normalized = shouldFlatten
+        ? flattenObject(row)
+        : serializeNestedValues(row);
+      if (!shouldSanitize) return normalized;
 
       const sanitizedRow = {};
-      for (const [k, v] of Object.entries(flattened)) {
+      for (const [k, v] of Object.entries(normalized)) {
         sanitizedRow[k] = sanitizeCsvCell(v);
       }
       return sanitizedRow;

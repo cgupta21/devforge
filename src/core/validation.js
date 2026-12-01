@@ -58,12 +58,20 @@ export function checkJsonLargeIntegers(jsonString) {
 
 /**
  * Sanitizes CSV cell values to prevent formula injection in spreadsheet software.
- * If a cell starts with =, +, -, @, tab, or carriage return, prepends an apostrophe.
+ * Prefixes cells whose first non-whitespace character is a spreadsheet formula
+ * trigger (=, +, -, @, tab, CR) unless the value is a plain numeric literal.
+ * Legitimate negative/positive numbers are preserved unchanged. Leading
+ * whitespace before a trigger is still treated as unsafe.
  */
 export function sanitizeCsvCell(value) {
   if (value === null || value === undefined) return '';
   const str = String(value);
-  if (/^[=+\-@\t\r]/.test(str)) {
+  if (/^[ \t\r]*[=+\-@\t\r]/.test(str)) {
+    // Preserve plain numeric literals like -1, +2.5, -1e3. Do not preserve
+    // expressions like -1+1 or +SUM(A1).
+    if (/^[+-]?(?:\d+\.?\d*|\d*\.?\d+)(?:[eE][+-]?\d+)?$/.test(str.trim())) {
+      return str;
+    }
     return `'${str}`;
   }
   return str;

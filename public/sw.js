@@ -6,7 +6,15 @@
  */
 
 const CACHE_PREFIX = 'devforge-cache-';
-const CACHE_NAME = `${CACHE_PREFIX}v1.0.4`;
+// Semantic app version (kept in sync with package.json).
+const APP_VERSION = 'v1.1.0';
+// Deterministic build identifier injected by the SEO/build step from the
+// generated asset manifest (same inputs -> same id; different assets -> new id).
+// This prevents same-version redeploys from reusing incompatible caches while
+// avoiding random/timestamp-only invalidation. The placeholder is replaced in
+// the built dist/sw.js only; the source keeps the placeholder.
+const BUILD_ID = '__BUILD_ID__';
+const CACHE_NAME = `${CACHE_PREFIX}${APP_VERSION}-${BUILD_ID}`;
 
 // App shell assets to pre-cache on install
 const PRECACHE_ASSETS = [

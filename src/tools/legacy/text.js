@@ -4,16 +4,22 @@ export const textTool = {
   category: 'Text',
   symbol: 'Aa',
   desc: 'Change case or remove extra whitespace.',
-  actions: ['Uppercase', 'Lowercase', 'Trim lines'],
+  actions: ['Uppercase', 'Lowercase', 'Trim lines', 'Transform'],
   example: '  Engineer.\n  Transform.\n  Build.  ',
-  run: (input, action) => {
-    if (action === 'Uppercase') {
+  run: (input, action = 'Uppercase', options = {}) => {
+    const act = (
+      action === 'Transform' && options.mode ? options.mode : action
+    ).toLowerCase();
+    if (act === 'uppercase') {
       return input.toUpperCase();
     }
-    if (action === 'Lowercase') {
+    if (act === 'lowercase') {
       return input.toLowerCase();
     }
-    // 'Trim lines' action
+    if (act === 'reverse') {
+      return Array.from(input).reverse().join('');
+    }
+    // 'Trim lines' / 'trim' action
     return input
       .split('\n')
       .map((line) => line.trim())

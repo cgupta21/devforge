@@ -28,15 +28,51 @@ export const yamlToJsonTool = {
       throw new Error('Input is empty. Enter YAML to convert.');
     }
 
-    let parsed;
+    let doc;
     try {
-      parsed = YAML.parse(input, {
-        schema: 'core', // Safe: disallow arbitrary JS tags
+      doc = YAML.parseDocument(input, {
+        schema: 'core', // Safe core schema: no custom JS/tag execution
         maxAliasCount: 100, // Safe: limit alias expansion
         uniqueKeys: true, // Safe: reject duplicate keys
       });
     } catch (err) {
       throw new Error(`YAML Parsing Error: ${err.message}`);
+    }
+
+    if (doc.errors?.length) {
+      throw new Error(`YAML Parsing Error: ${doc.errors[0].message}`);
+    }
+    const unsupportedWarnings = (doc.warnings || []).filter((w) =>
+      /unresolved tag|unknown tag/i.test(String(w.message || w)),
+    );
+    if (unsupportedWarnings.length) {
+      throw new Error(
+        `Unsupported YAML tag: ${unsupportedWarnings[0].message}. Custom/unknown tags are not supported for safe JSON conversion.`,
+      );
+    }
+
+    let parsed;
+    try {
+      parsed = doc.toJS({ maxAliasCount: 100 });
+    } catch (err) {
+      throw new Error(`YAML Parsing Error: ${err.message}`);
+    }
+
+    // Core schema does not apply YAML 1.1 merge keys; preserving "<<" literally
+    // would silently misrepresent merge semantics. Reject explicitly.
+    const hasMergeKey = (value) => {
+      if (!value || typeof value !== 'object') return false;
+      if (Array.isArray(value)) return value.some(hasMergeKey);
+      for (const [k, v] of Object.entries(value)) {
+        if (k === '<<') return true;
+        if (hasMergeKey(v)) return true;
+      }
+      return false;
+    };
+    if (hasMergeKey(parsed)) {
+      throw new Error(
+        'Unsupported YAML merge key ("<<"). Merge keys are not supported for safe JSON conversion; expand the mapping explicitly.',
+      );
     }
 
     let space = 2;

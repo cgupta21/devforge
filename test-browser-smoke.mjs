@@ -261,20 +261,13 @@ async function runSmokeTests() {
 
     // 16. QR Code Generator
     await page.goto('http://localhost:4173#qr-generator');
-    await page.waitForSelector('#input');
-    await page.fill('#input', 'https://devforge.local');
-    await page.click('button.run');
-    await page.waitForFunction(
-      () => {
-        const out = document.querySelector('#output');
-        return out && out.value.includes('<svg');
-      },
-      { timeout: 15000 },
-    );
-    const qrOut = await page.$eval('#output', (el) => el.value);
+    await page.waitForSelector('.qr-preview-img[src^="data:image/png"]');
+    const qrOut = await page.textContent('.qr-svg-source code');
     results.push({
-      name: 'QR Code Generator SVG Output',
-      passed: qrOut.includes('<svg') && qrOut.includes('</svg>'),
+      name: 'QR Code Generator Visual & SVG Output',
+      passed: Boolean(
+        qrOut && qrOut.includes('<svg') && qrOut.includes('</svg>'),
+      ),
     });
   } catch (err) {
     console.error('[SmokeTest Error]:', err);

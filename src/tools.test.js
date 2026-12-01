@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import QRCode from 'qrcode';
 import { tools } from './tools.js';
+import { loadToolById } from './core/tool-loader.js';
 
 const run = (id, ...args) => {
   const tool = tools.find((t) => t.id === id);
@@ -161,8 +163,10 @@ test('Tool 9: JSON to CSV (valid, invalid, formula injection check)', () => {
       {
         id: 1,
         formula1: '=CMD()',
-        formula2: '+1',
-        formula3: '-2',
+        plusNumber: '+1',
+        minusNumber: '-2',
+        expr: '-2+2',
+        ws: ' -1',
         formula4: '@SUM',
       },
     ]),
@@ -171,12 +175,30 @@ test('Tool 9: JSON to CSV (valid, invalid, formula injection check)', () => {
   );
 
   assert.match(csv, /'=CMD\(\)/);
-  assert.match(csv, /'\+1/);
-  assert.match(csv, /'-2/);
+  assert.match(csv, /(?:^|,)\+1(?=,)/m);
+  assert.match(csv, /(?:^|,)-2(?=,)/m);
+  assert.match(csv, /'-2\+2/);
+  // Leading-whitespace plain numeric literal is preserved (spreadsheet-safe numeric).
+  assert.match(csv, /" -1"|, -1,/);
   assert.match(csv, /'@SUM/);
 
   assert.throws(() => run('json-to-csv', 'not json'));
   assert.throws(() => run('json-to-csv', '""'));
+});
+
+test('Data Conversion repair: JSON to CSV keeps nested values without flattening', () => {
+  const input = JSON.stringify([
+    { id: '01', user: { name: 'Müller' }, tags: ['a', 'b'] },
+  ]);
+  const csv = run('json-to-csv', input, 'Convert', {
+    flatten: false,
+    sanitize: false,
+  });
+  assert.equal(
+    csv,
+    'id,user,tags\r\n01,"{""name"":""Müller""}","[""a"",""b""]"',
+  );
+  assert.doesNotMatch(csv, /\[object Object\]/);
 });
 
 test('Tool 10: CSV to JSON (valid, invalid, leading zero preservation)', () => {
@@ -208,6 +230,32 @@ test('Tool 13: JSON to XML (valid & invalid)', () => {
   assert.throws(() => run('json-to-xml', 'invalid'));
 });
 
+test('Data Conversion repair: JSON to XML sanitizes keys and wraps arrays', () => {
+  const unsafe = run(
+    'json-to-xml',
+    '{"__proto__":"polluted","foo><evil":"x","@_id":"7","@attr":"y","":"blank"}',
+    'Convert',
+    { indent: 'Compact' },
+  );
+  assert.equal(
+    unsafe,
+    '<?xml version="1.0" encoding="UTF-8"?>\n<root id="7"><__proto__>polluted</__proto__><foo__evil>x</foo__evil><_attr>y</_attr><item>blank</item></root>',
+  );
+  assert.doesNotMatch(unsafe, /<foo><evil>/);
+
+  const arrayRoot = run('json-to-xml', '[1,2]', 'Convert', {
+    indent: 'Compact',
+    declaration: false,
+  });
+  assert.equal(arrayRoot, '<root><item>1</item><item>2</item></root>');
+  assert.equal((arrayRoot.match(/<root/g) || []).length, 1);
+
+  assert.match(
+    run('json-to-xml', '{"items":[]}', 'Convert', { indent: 'Compact' }),
+    /<items\/>/,
+  );
+});
+
 test('Tool 14: XML to JSON (valid, attribute preservation, DTD rejection)', () => {
   const json = JSON.parse(
     run('xml-to-json', '<item id="5"><name>Hammer</name></item>'),
@@ -222,6 +270,21 @@ test('Tool 14: XML to JSON (valid, attribute preservation, DTD rejection)', () =
     ),
   );
   assert.throws(() => run('xml-to-json', ''));
+});
+
+test('Data Conversion repair: XML to JSON validates tags and preserves leading zeros', () => {
+  const parsed = JSON.parse(
+    run(
+      'xml-to-json',
+      '<root><code>007</code><big>9007199254740995</big><num>-12.5</num><zero>0</zero><attr code="008">x</attr></root>',
+    ),
+  );
+  assert.equal(parsed.root.code, '007');
+  assert.equal(parsed.root.big, '9007199254740995');
+  assert.equal(parsed.root.num, -12.5);
+  assert.equal(parsed.root.zero, 0);
+  assert.equal(parsed.root.attr['@_code'], '008');
+  assert.throws(() => run('xml-to-json', '<root><unclosed></root>'));
 });
 
 test('Tool 15: Number Base Converter (BigInt bases 2-36, negatives, invalid)', () => {
@@ -363,6 +426,10 @@ test('Tool 23: Unicode Converter (escapes, supplementary plane, invalid)', () =>
   });
   assert.equal(escaped, '\\u{44}\\u{65}\\u{76}\\u{20}\\u{1F680}');
   assert.equal(run('unicode', escaped, 'Unicode to Text'), input);
+  assert.equal(
+    run('unicode', '🔥', 'Text to Unicode', { format: '\\uXXXX' }),
+    '\\uD83D\\uDD25',
+  );
 
   assert.throws(() => run('unicode', ''));
 });
@@ -388,6 +455,7 @@ test('Tool 25: UTF-8 Inspector (code points, bytes, grapheme count)', () => {
   assert.equal(report.summary.codePointCount, 3);
   assert.equal(report.summary.totalUtf8Bytes, 6); // 1 ('A') + 1 (' ') + 4 ('🔥')
   assert.equal(report.characters[2].codePoint, 'U+1F525');
+  assert.equal(report.characters[2].utf16Units, '0xD83D 0xDD25');
   assert.throws(() => run('utf8-inspector', ''));
 });
 
@@ -495,28 +563,340 @@ test('Tool 33: Text Transformer (uppercase, lowercase, trim lines)', () => {
 
 test('Tool 34: Unix Timestamp (seconds, ISO, invalid)', () => {
   assert.equal(run('timestamp', '0', 'To ISO'), '1970-01-01T00:00:00.000Z');
+  assert.equal(run('timestamp', '1', 'To ISO'), '1970-01-01T00:00:01.000Z');
+  assert.equal(run('timestamp', '-1', 'To ISO'), '1969-12-31T23:59:59.000Z');
+  assert.equal(
+    run('timestamp', '1000', 'To ISO', { inputUnit: 'Milliseconds' }),
+    '1970-01-01T00:00:01.000Z',
+  );
+  assert.equal(
+    run('timestamp', '1000000', 'To ISO', { inputUnit: 'Microseconds' }),
+    '1970-01-01T00:00:01.000Z',
+  );
+  assert.equal(
+    run('timestamp', '1000000000', 'To ISO', { inputUnit: 'Nanoseconds' }),
+    '1970-01-01T00:00:01.000Z',
+  );
+  assert.equal(
+    run('timestamp', '2038-01-19T03:14:07.000Z', 'To Unix'),
+    '2147483647',
+  );
+  assert.equal(
+    run('timestamp', '2024-01-01T00:00:00.000Z', 'To Unix', {
+      outputUnit: 'Milliseconds',
+    }),
+    '1704067200000',
+  );
+  assert.equal(run('timestamp', '1969-12-31T23:59:59.000Z', 'To Unix'), '-1');
   assert.equal(run('timestamp', '1970-01-01T00:00:00.000Z', 'To Unix'), '0');
   assert.throws(() => run('timestamp', 'not-a-date', 'To Unix'));
   assert.throws(() => run('timestamp', '   ', 'To ISO'));
+  assert.throws(() =>
+    run('timestamp', '1', 'To ISO', { inputUnit: 'Centuries' }),
+  );
 });
 
-test('Tool 35: Regex Tester (valid matches, syntax error, safety limits)', () => {
-  const res = JSON.parse(
-    run(
-      'regex',
-      JSON.stringify({
-        pattern: '\\d+',
-        flags: 'g',
-        text: 'Item 42 and 99',
-      }),
-    ),
-  );
-  assert.equal(res.length, 2);
-  assert.equal(res[0].match, '42');
+test('Tool 35: Regex Tester (flags, captures, replacement, assertions and bounded execution)', () => {
+  const regexRun = (config, action = 'Test Regex', options = {}) =>
+    JSON.parse(
+      run(
+        'regex',
+        typeof config === 'string' ? config : JSON.stringify(config),
+        action,
+        options,
+      ),
+    );
 
-  assert.throws(() => run('regex', '{"pattern": "(", "text": "abc"}'));
-  assert.throws(() =>
-    run('regex', JSON.stringify({ pattern: 'a'.repeat(350), text: 'abc' })),
+  const basic = regexRun({
+    pattern: '\\d+',
+    flags: 'g',
+    text: 'Item 42 and 99',
+  });
+  assert.deepEqual(basic, {
+    operation: 'test',
+    pattern: '\\d+',
+    flags: 'g',
+    maxMatches: 100,
+    matchCount: 2,
+    truncated: false,
+    matches: [
+      { match: '42', index: 5, captures: [], named: null },
+      { match: '99', index: 12, captures: [], named: null },
+    ],
+  });
+
+  const groups = regexRun({
+    pattern: '(\\w+)@(\\w+\\.com)',
+    flags: 'gi',
+    text: 'Mail Ada@devforge.com and BOB@EXAMPLE.COM',
+  });
+  assert.deepEqual(
+    groups.matches.map(({ match, index, captures }) => ({
+      match,
+      index,
+      captures,
+    })),
+    [
+      {
+        match: 'Ada@devforge.com',
+        index: 5,
+        captures: ['Ada', 'devforge.com'],
+      },
+      {
+        match: 'BOB@EXAMPLE.COM',
+        index: 26,
+        captures: ['BOB', 'EXAMPLE.COM'],
+      },
+    ],
+  );
+
+  const named = regexRun({
+    pattern: '(?<user>\\w+)@(?<domain>example\\.com)',
+    flags: 'g',
+    text: 'ada@example.com, grace@example.com',
+  });
+  assert.deepEqual(named.matches[0].named, {
+    user: 'ada',
+    domain: 'example.com',
+  });
+  assert.deepEqual(named.matches[1].named, {
+    user: 'grace',
+    domain: 'example.com',
+  });
+  assert.equal(named.matches[1].index, 17);
+
+  const emoji = regexRun({
+    pattern: '\\u{1F680}',
+    flags: 'gu',
+    text: '🚀 launch 🚀',
+  });
+  assert.deepEqual(emoji.matches, [
+    { match: '🚀', index: 0, captures: [], named: null },
+    { match: '🚀', index: 10, captures: [], named: null },
+  ]);
+
+  const multiline = regexRun({
+    pattern: '^DevForge$',
+    flags: 'gm',
+    text: 'other\nDevForge\nmore',
+  });
+  assert.deepEqual(multiline.matches, [
+    { match: 'DevForge', index: 6, captures: [], named: null },
+  ]);
+
+  const dotall = regexRun({ pattern: 'a.b', flags: 's', text: 'a\nb' });
+  assert.equal(dotall.matchCount, 1);
+  assert.equal(dotall.matches[0].match, 'a\nb');
+  const noDotall = regexRun({ pattern: 'a.b', flags: '', text: 'a\nb' });
+  assert.deepEqual(noDotall.matches, []);
+
+  const sticky = regexRun({ pattern: '\\d+', flags: 'y', text: '42 7' });
+  assert.deepEqual(sticky.matches, [
+    { match: '42', index: 0, captures: [], named: null },
+  ]);
+
+  const escaped = regexRun({ pattern: 'a\\.b', flags: 'g', text: 'a.b axb' });
+  assert.deepEqual(escaped.matches, [
+    { match: 'a.b', index: 0, captures: [], named: null },
+  ]);
+  const whitespace = regexRun({
+    pattern: '\\s+',
+    flags: 'g',
+    text: 'a \t\n b',
+  });
+  assert.deepEqual(
+    whitespace.matches.map((m) => m.match),
+    [' \t\n '],
+  );
+  const special = regexRun({
+    pattern: '[.*?+\\[\\]{}()]+',
+    flags: 'g',
+    text: 'x.*?+[]{}()y',
+  });
+  assert.equal(special.matches[0].match, '.*?+[]{}()');
+
+  const zeroLength = regexRun({ pattern: 'a*', flags: 'g', text: 'baab' });
+  assert.deepEqual(
+    zeroLength.matches.map(({ match, index }) => ({ match, index })),
+    [
+      { match: '', index: 0 },
+      { match: 'aa', index: 1 },
+      { match: '', index: 3 },
+      { match: '', index: 4 },
+    ],
+  );
+  assert.equal(zeroLength.truncated, false);
+
+  const limited = regexRun(
+    { pattern: 'a', flags: 'g', text: 'aaaaa' },
+    'Test Regex',
+    { maxMatches: '2' },
+  );
+  assert.deepEqual(limited, {
+    operation: 'test',
+    pattern: 'a',
+    flags: 'g',
+    maxMatches: 2,
+    matchCount: 2,
+    truncated: true,
+    matches: [
+      { match: 'a', index: 0, captures: [], named: null },
+      { match: 'a', index: 1, captures: [], named: null },
+    ],
+  });
+
+  assert.deepEqual(
+    regexRun(
+      {
+        pattern: '(\\w+)@(\\w+\\.com)',
+        flags: 'g',
+        text: 'Ada@devforge.com and bob@example.com',
+        replacement: '[$2 | $1]',
+      },
+      'Replace Matches',
+    ),
+    {
+      operation: 'replace',
+      pattern: '(\\w+)@(\\w+\\.com)',
+      flags: 'g',
+      replacement: '[$2 | $1]',
+      result: '[devforge.com | Ada] and [example.com | bob]',
+    },
+  );
+  assert.equal(
+    regexRun(
+      { pattern: 'cat', flags: '', text: 'cat cat', replacement: 'dog' },
+      'Replace Matches',
+    ).result,
+    'dog cat',
+  );
+  assert.equal(
+    regexRun(
+      {
+        pattern: '(?<year>\\d{4})-(?<month>\\d{2})',
+        flags: 'g',
+        text: '2026-11',
+        replacement: '$<month>/$<year>',
+      },
+      'Replace Matches',
+    ).result,
+    '11/2026',
+  );
+  assert.equal(
+    regexRun(
+      { pattern: 'cat', flags: 'g', text: 'cat cat', replacement: '[$&$$]' },
+      'Replace Matches',
+    ).result,
+    '[cat$] [cat$]',
+  );
+
+  const assertion = {
+    pattern: '\\d+',
+    flags: 'g',
+    text: 'Item 42 and 99',
+  };
+  const passed = regexRun(
+    { ...assertion, expect: { count: 2, matches: ['42', '99'] } },
+    'Assert Matches',
+  );
+  assert.equal(passed.assertion.status, 'passed');
+  assert.deepEqual(passed.assertion.checks, { count: true, matches: true });
+  assert.deepEqual(passed.actualMatches, ['42', '99']);
+  const failedCount = regexRun(
+    { ...assertion, expect: { count: 3 } },
+    'Assert Matches',
+  );
+  assert.equal(failedCount.assertion.status, 'failed');
+  assert.deepEqual(failedCount.assertion.checks, {
+    count: false,
+    matches: null,
+  });
+  const failedMatches = regexRun(
+    { ...assertion, expect: { matches: ['42'] } },
+    'Assert Matches',
+  );
+  assert.equal(failedMatches.assertion.status, 'failed');
+  assert.deepEqual(failedMatches.assertion.checks, {
+    count: null,
+    matches: false,
+  });
+  const noMatches = regexRun(
+    { pattern: '\\d+', flags: 'g', text: 'none', expect: { count: 0 } },
+    'Assert Matches',
+  );
+  assert.equal(noMatches.assertion.status, 'passed');
+  assert.equal(noMatches.actualCount, 0);
+
+  assert.equal(regexRun({ pattern: 'a'.repeat(300), text: 'b' }).matchCount, 0);
+  assert.equal(
+    regexRun({ pattern: 'zzz', text: 'a'.repeat(10000) }).matchCount,
+    0,
+  );
+  const configText = JSON.stringify(assertion);
+  assert.equal(
+    run('regex', configText, 'Test Regex'),
+    run('regex', configText, 'Test Regex'),
+  );
+
+  for (const input of [
+    '',
+    '{',
+    '[]',
+    JSON.stringify({ pattern: 'a' }),
+    JSON.stringify({ text: 'a' }),
+    JSON.stringify({ pattern: 1, text: 'a' }),
+    JSON.stringify({ pattern: 'a', text: 1 }),
+    JSON.stringify({ pattern: 'a', text: 'a', flags: 42 }),
+    JSON.stringify({ pattern: 'a', text: 'a', flags: 'z' }),
+    JSON.stringify({ pattern: 'a', text: 'a', flags: 'gg' }),
+    JSON.stringify({ pattern: 'a'.repeat(301), text: 'a' }),
+    JSON.stringify({ pattern: 'a', text: 'a'.repeat(10001) }),
+  ]) {
+    assert.throws(() => run('regex', input), /Invalid configuration/);
+  }
+  for (const maxMatches of [0, 501, 'many', 1.5]) {
+    assert.throws(
+      () =>
+        run('regex', JSON.stringify(assertion), 'Test Regex', { maxMatches }),
+      /Invalid configuration/,
+    );
+  }
+  assert.throws(
+    () => run('regex', JSON.stringify(assertion), 'Unknown Action'),
+    /Invalid configuration/,
+  );
+  assert.throws(
+    () =>
+      run(
+        'regex',
+        JSON.stringify({ pattern: 'a', text: 'aaa' }),
+        'Replace Matches',
+      ),
+    /Invalid configuration/,
+  );
+  assert.throws(
+    () =>
+      run(
+        'regex',
+        JSON.stringify({ pattern: 'a', text: 'aaa', replacement: 5 }),
+        'Replace Matches',
+      ),
+    /Invalid configuration/,
+  );
+  for (const expect of [undefined, {}, { count: -1 }, { matches: 'a' }]) {
+    assert.throws(
+      () =>
+        run(
+          'regex',
+          JSON.stringify({ pattern: 'a', text: 'aaa', expect }),
+          'Assert Matches',
+        ),
+      /Invalid configuration/,
+    );
+  }
+  assert.throws(
+    () => run('regex', '{"pattern":"(","text":"abc"}'),
+    /Invalid regular expression/,
   );
 });
 
@@ -823,6 +1203,26 @@ test('Tool 44: Password Generator (length, character sets, no ambiguous, invalid
   );
 });
 
+test('Password Generator canonical loader supports batch and custom exclusions', async () => {
+  const tool = await loadToolById('password');
+  const options = {
+    length: 8,
+    uppercase: false,
+    lowercase: false,
+    symbols: false,
+    customExclude: '012345678',
+    count: 2,
+  };
+  assert.equal(
+    tool.run('', 'Generate Passwords', options),
+    '99999999\n99999999',
+  );
+  assert.throws(
+    () => tool.run('', 'Generate Passwords', { ...options, count: 1.5 }),
+    /Count must be between 1 and 100/,
+  );
+});
+
 test('Tool 45: Password Strength Analyzer (entropy, dictionary checks, empty rejection)', () => {
   const weakAnalysis = JSON.parse(run('password-strength', '123456'));
   assert.equal(weakAnalysis.score, 0);
@@ -864,6 +1264,23 @@ test('Tool 46: Random Token Generator (hex, base64, base64url, length validation
         byteLength: 2,
       }),
     /Byte length must be between 4 and 1024/i,
+  );
+});
+
+test('Random Token Generator canonical loader respects byte length and encoding', async () => {
+  const tool = await loadToolById('token');
+  const [token] = tool
+    .run('', 'Generate Tokens', {
+      bytes: '24 (192-bit)',
+      format: 'Base64URL',
+      count: 1,
+    })
+    .split('\n');
+  assert.equal(/^[A-Za-z0-9_-]{32}$/.test(token), true);
+  assert.equal(Buffer.from(token, 'base64url').length, 24);
+  assert.throws(
+    () => tool.run('', 'Generate Tokens', { byteLength: 4.5 }),
+    /Byte length must be between 4 and 1024/,
   );
 });
 
@@ -1745,6 +2162,36 @@ test('Tool 91: MIME Type Inspector (magic numbers, signatures, extension mismatc
   );
   assert.equal(resMismatch.extensionMismatch, true);
   assert.ok(resMismatch.warning);
+
+  const resText = JSON.parse(
+    run('mime-inspector', 'text:%PDF-1.7', 'Inspect Bytes', {
+      filename: 'report.pdf',
+    }),
+  );
+  assert.equal(resText.detectedMimeType, 'application/pdf');
+  assert.equal(resText.byteLength, 8);
+  assert.equal(resText.extensionMismatch, false);
+
+  const resBytes = JSON.parse(
+    run('mime-inspector', '', 'Inspect Bytes', {
+      rawBytes: new Uint8Array([
+        0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+      ]),
+      filename: 'sample.webp',
+    }),
+  );
+  assert.equal(resBytes.detectedMimeType, 'image/webp');
+  assert.equal(resBytes.byteLength, 12);
+
+  assert.throws(
+    () => run('mime-inspector', '89 50 4', 'Inspect Bytes'),
+    /complete byte pairs/,
+  );
+  assert.throws(
+    () => run('mime-inspector', 'not hex bytes', 'Inspect Bytes'),
+    /invalid characters/,
+  );
+  assert.throws(() => run('mime-inspector', '', 'Inspect Bytes'), /Provide/);
 });
 
 test('Tool 92: IP & CIDR Calculator (IPv4 subnet mask, network/broadcast, /31, /32, IPv6)', () => {
@@ -1769,11 +2216,63 @@ test('Tool 92: IP & CIDR Calculator (IPv4 subnet mask, network/broadcast, /31, /
 });
 
 test('Tool 93: Cron Expression Builder (explanation, dialect, upcoming timestamps)', () => {
-  const cronRes = JSON.parse(run('cron-builder', '0 9 * * 1-5'));
-  assert.ok(cronRes.humanReadable.includes('09:00'));
-  assert.ok(cronRes.humanReadable.includes('weekday'));
-  assert.equal(cronRes.nextUpcomingExecutions.length, 5);
-  assert.throws(() => run('cron-builder', '* * *')); // invalid field count
+  const cronRes = JSON.parse(
+    run('cron-builder', '0 9 * * 1-5', 'Explain Cron', {
+      referenceTime: '2026-11-29T18:00:00Z',
+    }),
+  );
+  assert.equal(cronRes.humanReadable, 'Runs at 09:00 every weekday (Mon-Fri)');
+  assert.equal(cronRes.referenceTime, '2026-11-29T18:00:00.000Z');
+  assert.deepEqual(cronRes.nextUpcomingExecutions, [
+    '2026-11-30 09:00:00 UTC',
+    '2026-12-01 09:00:00 UTC',
+    '2026-12-02 09:00:00 UTC',
+    '2026-12-03 09:00:00 UTC',
+    '2026-12-04 09:00:00 UTC',
+  ]);
+
+  const sunday = JSON.parse(
+    run('cron-builder', '0 0 * * 7', 'Explain Cron', {
+      referenceTime: '2024-01-01T00:00:00Z',
+    }),
+  );
+  assert.equal(sunday.nextUpcomingExecutions[0], '2024-01-07 00:00:00 UTC');
+
+  const preset = JSON.parse(
+    run('cron-builder', '0 12 * * *', 'Explain Cron', {
+      preset: 'Every 5 minutes',
+      referenceTime: '2024-01-01T00:01:00Z',
+    }),
+  );
+  assert.equal(preset.expression, '*/5 * * * *');
+  assert.equal(preset.nextUpcomingExecutions[0], '2024-01-01 00:05:00 UTC');
+
+  const impossible = JSON.parse(
+    run('cron-builder', '0 0 31 2 *', 'Explain Cron', {
+      referenceTime: '2024-01-01T00:00:00Z',
+    }),
+  );
+  assert.deepEqual(impossible.nextUpcomingExecutions, []);
+  assert.match(impossible.scanNotice, /No execution times/);
+
+  for (const expr of [
+    '* * *',
+    '',
+    '60 * * * *',
+    '0 24 * * *',
+    '0 0 32 * *',
+    '0 0 * * MON',
+    '0 0 * * 8',
+    '*/0 * * * *',
+    '1,,2 * * * *',
+  ]) {
+    assert.throws(() => run('cron-builder', expr));
+  }
+  assert.throws(() =>
+    run('cron-builder', '0 0 * * *', 'Explain Cron', {
+      referenceTime: '2024-02-30T00:00:00Z',
+    }),
+  );
 });
 
 test('Tool 94: Date & Time Converter (ISO 8601, Unix timestamps, global timezones, custom tz)', () => {
@@ -1790,7 +2289,30 @@ test('Tool 94: Date & Time Converter (ISO 8601, Unix timestamps, global timezone
   );
   assert.ok(customRes.timezones['Europe/Berlin']);
 
+  const isoOf = (input, options = {}) =>
+    JSON.parse(run('datetime-converter', input, 'Convert Date', options))
+      .iso8601;
+  assert.equal(isoOf('0'), '1970-01-01T00:00:00.000Z');
+  assert.equal(isoOf('1'), '1970-01-01T00:00:01.000Z');
+  assert.equal(isoOf('-1'), '1969-12-31T23:59:59.000Z');
+  assert.equal(isoOf('1704067200'), '2024-01-01T00:00:00.000Z');
+  assert.equal(isoOf('2147483647'), '2038-01-19T03:14:07.000Z');
+  assert.equal(isoOf('2147483648'), '2038-01-19T03:14:08.000Z');
+  assert.equal(
+    isoOf('1000000', { timestampUnit: 'Microseconds' }),
+    '1970-01-01T00:00:01.000Z',
+  );
+  assert.equal(
+    isoOf('1000000000', { timestampUnit: 'Nanoseconds' }),
+    '1970-01-01T00:00:01.000Z',
+  );
+  assert.throws(() =>
+    run('datetime-converter', '0', 'Convert Date', {
+      customTz: 'Mars/Olympus',
+    }),
+  );
   assert.throws(() => run('datetime-converter', 'not-a-valid-date-xyz'));
+  assert.throws(() => run('datetime-converter', '   '));
 });
 
 test('Tool 95: Date Difference Calculator (elapsed duration, calendar, weekdays)', () => {
@@ -1806,10 +2328,80 @@ test('Tool 95: Date Difference Calculator (elapsed duration, calendar, weekdays)
   assert.equal(res.elapsed.days, 7);
   assert.equal(res.elapsed.weeks, 1);
   assert.equal(res.calendar.weekdaysOnly, 5);
+
+  const leapRes = JSON.parse(
+    run('date-difference', '{"start":"2024-02-28","end":"2024-03-01"}'),
+  );
+  assert.equal(leapRes.calendar.calendarDays, 2);
+  const nonLeapRes = JSON.parse(
+    run('date-difference', '{"start":"2023-02-28","end":"2023-03-01"}'),
+  );
+  assert.equal(nonLeapRes.calendar.calendarDays, 1);
+  assert.equal(
+    JSON.parse(
+      run('date-difference', '', 'Calculate Difference', {
+        start: '2024-03-01',
+        end: '2024-02-28',
+      }),
+    ).reversed,
+    true,
+  );
+  assert.throws(() =>
+    run('date-difference', '{"start":"1900-02-29","end":"1900-03-01"}'),
+  );
+  assert.throws(() =>
+    run('date-difference', '{"start":"2100-02-29","end":"2100-03-01"}'),
+  );
+  assert.throws(() =>
+    run('date-difference', '{"start":"2024-02-30","end":"2024-03-01"}'),
+  );
+  assert.throws(() => run('date-difference', '{bad json'));
+  assert.throws(() => run('date-difference', '   '));
 });
 
 test('Tool 96: Mock Data Generator (schema, reproducible seed, CSV sanitization, SQL)', () => {
-  const jsonOutput = JSON.parse(
+  const defaultRows = JSON.parse(
+    run('mock-data-generator', '', 'Generate Data', { format: 'JSON Array' }),
+  );
+  assert.deepEqual(defaultRows, [
+    {
+      id: 1,
+      firstName: 'Sam',
+      lastName: 'Miller',
+      email: 'sam1@example.com',
+      active: true,
+    },
+    {
+      id: 2,
+      firstName: 'Avery',
+      lastName: 'Anderson',
+      email: 'avery2@example.com',
+      active: false,
+    },
+    {
+      id: 3,
+      firstName: 'Jordan',
+      lastName: 'Anderson',
+      email: 'jordan3@example.com',
+      active: true,
+    },
+    {
+      id: 4,
+      firstName: 'Dakota',
+      lastName: 'Taylor',
+      email: 'dakota4@example.com',
+      active: false,
+    },
+    {
+      id: 5,
+      firstName: 'Morgan',
+      lastName: 'Smith',
+      email: 'morgan5@example.com',
+      active: true,
+    },
+  ]);
+
+  const seeded = JSON.parse(
     run(
       'mock-data-generator',
       JSON.stringify({
@@ -1818,28 +2410,203 @@ test('Tool 96: Mock Data Generator (schema, reproducible seed, CSV sanitization,
         schema: {
           id: 'id',
           firstName: 'firstName',
+          lastName: 'lastName',
           email: 'email',
+          city: 'city',
           active: 'boolean',
+          n: 'integer',
+          tag: 'phone',
         },
       }),
       'Generate Data',
       { format: 'JSON Array' },
     ),
   );
-  assert.equal(jsonOutput.length, 3);
-  assert.equal(jsonOutput[0].id, 1);
+  assert.deepEqual(seeded, [
+    {
+      id: 1,
+      firstName: 'Dakota',
+      lastName: 'Johnson',
+      email: 'dakota1@example.com',
+      city: 'Blüdhaven',
+      active: true,
+      n: 480,
+      tag: '+1-555-1001',
+    },
+    {
+      id: 2,
+      firstName: 'Sam',
+      lastName: 'Wilson',
+      email: 'sam2@example.com',
+      city: 'Gotham',
+      active: true,
+      n: 420,
+      tag: '+1-555-1002',
+    },
+    {
+      id: 3,
+      firstName: 'Riley',
+      lastName: 'Jones',
+      email: 'riley3@example.com',
+      city: 'Coast City',
+      active: true,
+      n: 441,
+      tag: '+1-555-1003',
+    },
+  ]);
+
+  const typedConfig = JSON.stringify({
+    count: 2,
+    seed: 'type-seed',
+    schema: {
+      id: 'id',
+      name: 'firstName',
+      alias: 'username',
+      blob: { type: 'string', length: 6 },
+      score: { type: 'integer', min: 5, max: 7 },
+      flag: 'boolean',
+      empty: 'null',
+      tags: {
+        type: 'array',
+        length: 2,
+        items: { type: 'integer', min: 1, max: 3 },
+      },
+      profile: { type: 'nested', schema: { city: 'city', active: 'boolean' } },
+      code: 'uuid',
+      day: 'date',
+      phone: 'phone',
+      choice: { type: 'enum', values: ['=1+1', '@evil', 'plain'] },
+    },
+  });
+  const typed = JSON.parse(
+    run('mock-data-generator', typedConfig, 'Generate Data', {
+      format: 'JSON Array',
+    }),
+  );
+  assert.equal(typed[0].blob.length, 6);
+  assert.ok(typed[0].score >= 5 && typed[0].score <= 7);
+  assert.equal(typeof typed[0].flag, 'boolean');
+  assert.equal(typed[0].empty, null);
+  assert.deepEqual(typed[0].tags, [2, 2]);
+  assert.deepEqual(typed[0].profile, {
+    city: 'Central City',
+    active: false,
+  });
+  assert.match(
+    typed[0].code,
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  );
+  assert.equal(typed[0].day, '2025-01-28');
+  assert.equal(typed[0].phone, '+1-555-1001');
+  assert.equal(typed[0].choice, '=1+1');
+
+  const formulaConfig = {
+    count: 3,
+    seed: 'csv-seed',
+    schema: {
+      id: 'id',
+      formula: { type: 'enum', values: ['=1+1', '@evil', '+bad'] },
+      quote: { type: 'enum', values: ["O'Reilly", 'say "hi"', 'plain'] },
+      nested: { type: 'array', length: 1, items: 'boolean' },
+      nothing: 'null',
+    },
+  };
+  const csvOutput = run(
+    'mock-data-generator',
+    JSON.stringify(formulaConfig),
+    'Generate Data',
+    { format: 'CSV (Sanitized)' },
+  );
+  assert.equal(
+    csvOutput,
+    [
+      'id,formula,quote,nested,nothing',
+      '"1","\'+bad","say ""hi""","[true]",""',
+      '"2","\'+bad","O\'Reilly","[false]",""',
+      '"3","\'@evil","say ""hi""","[true]",""',
+    ].join('\n'),
+  );
 
   const sqlOutput = run(
     'mock-data-generator',
-    JSON.stringify({
-      count: 2,
-      seed: 'fixed-seed',
-      schema: { id: 'id', firstName: 'firstName' },
-    }),
+    JSON.stringify(formulaConfig),
     'Generate Data',
     { format: 'SQL INSERT Statements' },
   );
-  assert.ok(sqlOutput.includes('INSERT INTO mock_table'));
+  assert.equal(
+    sqlOutput,
+    [
+      "INSERT INTO mock_table (id, formula, quote, nested, nothing) VALUES (1, '+bad', 'say \"hi\"', '[true]', NULL);",
+      "INSERT INTO mock_table (id, formula, quote, nested, nothing) VALUES (2, '+bad', 'O''Reilly', '[false]', NULL);",
+      "INSERT INTO mock_table (id, formula, quote, nested, nothing) VALUES (3, '@evil', 'say \"hi\"', '[true]', NULL);",
+    ].join('\n'),
+  );
+
+  const maxRows = JSON.parse(
+    run(
+      'mock-data-generator',
+      JSON.stringify({ count: 100, seed: 'max-seed', schema: { id: 'id' } }),
+      'Generate Data',
+      { format: 'JSON Array' },
+    ),
+  );
+  assert.equal(maxRows.length, 100);
+  assert.equal(maxRows[0].id, 1);
+  assert.equal(maxRows[99].id, 100);
+
+  const configA = JSON.stringify({
+    count: 2,
+    seed: 'same-seed',
+    schema: { n: 'integer' },
+  });
+  const configB = JSON.stringify({
+    count: 2,
+    seed: 'other-seed',
+    schema: { n: 'integer' },
+  });
+  const firstA = run('mock-data-generator', configA, 'Generate Data', {
+    format: 'JSON Array',
+  });
+  assert.equal(
+    firstA,
+    run('mock-data-generator', configA, 'Generate Data', {
+      format: 'JSON Array',
+    }),
+  );
+  assert.notEqual(
+    firstA,
+    run('mock-data-generator', configB, 'Generate Data', {
+      format: 'JSON Array',
+    }),
+  );
+
+  for (const input of [
+    '{',
+    '[]',
+    JSON.stringify({ count: 0, schema: { id: 'id' } }),
+    JSON.stringify({ count: -1, schema: { id: 'id' } }),
+    JSON.stringify({ count: 101, schema: { id: 'id' } }),
+    JSON.stringify({ count: 1.5, schema: { id: 'id' } }),
+    JSON.stringify({ count: '5', schema: { id: 'id' } }),
+    JSON.stringify({ seed: 42, schema: { id: 'id' } }),
+    JSON.stringify({ schema: { '=1+1': 'id' } }),
+    JSON.stringify({ schema: { bad: 'unknown' } }),
+    JSON.stringify({ schema: { bad: { type: 'integer', min: 10, max: 5 } } }),
+    JSON.stringify({ schema: { bad: { type: 'string', length: 65 } } }),
+    JSON.stringify({
+      schema: { bad: { type: 'array', length: 11, items: 'id' } },
+    }),
+    JSON.stringify({ schema: { bad: { type: 'enum', values: [] } } }),
+  ]) {
+    assert.throws(() =>
+      run('mock-data-generator', input, 'Generate Data', {
+        format: 'JSON Array',
+      }),
+    );
+  }
+  assert.throws(() =>
+    run('mock-data-generator', '', 'Generate Data', { format: 'bogus' }),
+  );
 });
 
 test('Tool 97: QR Code Generator (SVG generation & error correction)', async () => {
@@ -1857,8 +2624,99 @@ test('Tool 97: QR Code Generator (SVG generation & error correction)', async () 
   await assert.rejects(async () => run('qr-generator', ''));
 });
 
+function buildQrPixels(text) {
+  const qr = QRCode.create(text, { errorCorrectionLevel: 'M' });
+  const scale = 4;
+  const quiet = 4;
+  const width = (qr.modules.size + quiet * 2) * scale;
+  const imageData = new Uint8ClampedArray(width * width * 4).fill(255);
+  for (let y = 0; y < qr.modules.size; y++) {
+    for (let x = 0; x < qr.modules.size; x++) {
+      if (!qr.modules.get(y, x)) continue;
+      const startY = (y + quiet) * scale;
+      const startX = (x + quiet) * scale;
+      for (let dy = 0; dy < scale; dy++) {
+        for (let dx = 0; dx < scale; dx++) {
+          const offset = ((startY + dy) * width + startX + dx) * 4;
+          imageData[offset] = 0;
+          imageData[offset + 1] = 0;
+          imageData[offset + 2] = 0;
+        }
+      }
+    }
+  }
+  return { imageData, width, height: width };
+}
+
 test('Tool 98: QR Code Reader (decoding & empty check)', async () => {
+  const pixels = buildQrPixels('DevForge-QR-42');
+  const decoded = JSON.parse(
+    await run(
+      'qr-reader',
+      'Loaded image: fixture.png',
+      'Decode QR Code',
+      pixels,
+    ),
+  );
+  assert.deepEqual(decoded, {
+    detected: true,
+    data: 'DevForge-QR-42',
+    location: {
+      topRightCorner: { x: 100, y: 16 },
+      topLeftCorner: { x: 16, y: 16 },
+      bottomRightCorner: { x: 100, y: 100 },
+      bottomLeftCorner: { x: 16, y: 100 },
+      topRightFinderPattern: { x: 86, y: 30 },
+      topLeftFinderPattern: { x: 30, y: 30 },
+      bottomLeftFinderPattern: { x: 30, y: 86 },
+      bottomRightAlignmentPattern: { x: 74, y: 74 },
+    },
+  });
+
+  const unicode = JSON.parse(
+    await run(
+      'qr-reader',
+      'Loaded image: unicode.png',
+      'Decode QR Code',
+      buildQrPixels('Café 東京 🚀'),
+    ),
+  );
+  assert.equal(unicode.data, 'Café 東京 🚀');
+  assert.deepEqual(unicode.location.topRightCorner, { x: 116, y: 16 });
+  assert.deepEqual(unicode.location.bottomRightCorner, { x: 116, y: 116 });
+
   await assert.rejects(async () => run('qr-reader', ''));
+  await assert.rejects(async () =>
+    run('qr-reader', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg=='),
+  );
+  await assert.rejects(async () =>
+    run('qr-reader', 'Loaded image: blank.png', 'Decode QR Code', {
+      imageData: new Uint8ClampedArray(4).fill(255),
+      width: 1,
+      height: 1,
+    }),
+  );
+  await assert.rejects(async () =>
+    run('qr-reader', '', 'Decode QR Code', {
+      imageData: new Uint8ClampedArray(4),
+      width: 0,
+      height: 1,
+    }),
+  );
+  await assert.rejects(async () =>
+    run('qr-reader', '', 'Decode QR Code', {
+      imageData: new Uint8ClampedArray(4),
+      width: 2,
+      height: 2,
+    }),
+  );
+  await assert.rejects(async () =>
+    run('qr-reader', '', 'Decode QR Code', {
+      imageData: new Uint8ClampedArray(16),
+      width: 2001,
+      height: 2001,
+    }),
+  );
 });
 
 test('Tool 99: .env File Editor (parsing, duplicate detection, .env.example, JSON)', () => {
@@ -1892,4 +2750,248 @@ test('Tool 100: Git Command Builder (workflows, safe recipes, destructive warnin
   });
   assert.ok(destructiveWf.includes('DANGER'));
   assert.ok(destructiveWf.includes('git reset --hard'));
+});
+
+test('DevOps repair: .env parser preserves fixtures, line endings and literal expressions', () => {
+  const source = [
+    '# fixture',
+    'APP_NAME=DevForge',
+    'APP_PORT=3000',
+    'EMPTY_VALUE=',
+    'LEADING_ZERO=00123',
+    'BOOLEAN_TEXT=false',
+    'QUOTED_VALUE="hello world"',
+    "SINGLE_QUOTED='hello world'",
+    'EQUALS_VALUE=a=b=c',
+    'UNICODE_VALUE="नमस्ते 🌍"',
+    'INLINE=value # note',
+    'HASH_VALUE=abc#def',
+  ].join('\n');
+  assert.equal(run('env-editor', source, 'Format & Validate'), source);
+
+  assert.equal(
+    run('env-editor', '\uFEFFA=1\r\nB=2\r\n', 'Format & Validate'),
+    'A=1\nB=2\n',
+  );
+  const literal = run(
+    'env-editor',
+    'A=${APP_NAME}\nB=$APP_NAME\nC=$(echo example)\nD=`id`',
+    'Format & Validate',
+  );
+  assert.equal(
+    literal,
+    'A=${APP_NAME}\nB=$APP_NAME\nC=$(echo example)\nD=`id`',
+  );
+  assert.equal(
+    run('env-editor', 'A="l1\nl2"', 'Format & Validate'),
+    'A="l1\\nl2"',
+  );
+  assert.equal(
+    run('env-editor', 'A="a # b" # note', 'Format & Validate'),
+    'A="a # b" # note',
+  );
+
+  const duplicates = JSON.parse(
+    run('env-editor', 'PORT=3000\nPORT=8080', 'Format & Validate', {
+      actionType: 'Convert to JSON',
+    }),
+  );
+  assert.equal(duplicates.PORT, '8080');
+
+  const invalid = run(
+    'env-editor',
+    'GOOD=1\n1BAD=no\nNOTICE=ok',
+    'Format & Validate',
+  );
+  assert.ok(
+    invalid.includes('# [DevForge Warning: Invalid .env lines preserved'),
+  );
+  assert.ok(invalid.includes('1BAD=no'));
+  assert.throws(
+    () =>
+      run('env-editor', 'GOOD=1\n1BAD=no', 'Format & Validate', {
+        actionType: 'Convert to JSON',
+      }),
+    /Invalid \.env content/,
+  );
+  assert.throws(() => run('env-editor', '   '));
+});
+
+test('DevOps repair: Git builder quotes arguments safely and rejects invalid refs', () => {
+  const output = run('git-command-builder', '', 'Generate Commands', {
+    workflow: 'Create & Push New Feature Branch',
+    branchName: 'feature/example',
+    commitMessage: "It's café & $HOME",
+    pathspec: 'src/main file.js',
+    remote: 'upstream',
+  });
+  assert.equal(
+    output,
+    [
+      '# Git Workflow: Create & Push New Feature Branch',
+      '# Classification: Remote modification',
+      '# Safe workflow (does not destroy uncommitted history)',
+      '# Generated for POSIX shells (bash/zsh). cmd.exe is not supported.',
+      '',
+      'git checkout -b feature/example',
+      "git add -- 'src/main file.js'",
+      "git commit -m 'It'\\''s café & $HOME'",
+      'git push -u upstream feature/example',
+    ].join('\n'),
+  );
+
+  const powershell = run('git-command-builder', '', 'Generate Commands', {
+    workflow: 'Stash Work & Pull Latest',
+    shell: 'PowerShell',
+    stashMessage: "It's done",
+  });
+  assert.ok(powershell.includes("git stash save 'It''s done'"));
+  assert.ok(powershell.includes('git pull --rebase origin main'));
+
+  assert.throws(
+    () =>
+      run('git-command-builder', '', 'Generate Commands', {
+        workflow: 'Create & Push New Feature Branch',
+        branchName: 'bad branch',
+      }),
+    /not a valid Git branch name/,
+  );
+  assert.throws(
+    () =>
+      run('git-command-builder', '', 'Generate Commands', {
+        workflow: 'Create & Push New Feature Branch',
+        commitMessage: '',
+      }),
+    /Commit message cannot be empty/,
+  );
+  assert.throws(
+    () =>
+      run('git-command-builder', '', 'Generate Commands', {
+        workflow: 'Create & Push New Feature Branch',
+        pathspec: '',
+      }),
+    /Files to stage cannot be empty/,
+  );
+  assert.throws(
+    () =>
+      run('git-command-builder', '', 'Generate Commands', {
+        workflow: 'Hard Reset to Remote Main',
+        remote: 'bad remote',
+      }),
+    /Remote name is not valid/,
+  );
+
+  const reset = run('git-command-builder', '', 'Generate Commands', {
+    workflow: 'Hard Reset to Remote Main',
+    remote: 'upstream',
+    baseBranch: 'release/1.0',
+  });
+  assert.ok(reset.includes('git fetch upstream'));
+  assert.ok(reset.includes('git reset --hard upstream/release/1.0'));
+  assert.ok(reset.includes('Safer alternative'));
+});
+
+test('Networking repair: HTTP Request Builder Basic auth parity and UTF-8', () => {
+  const config = {
+    url: 'https://api.devforge.local/v1/items',
+    method: 'GET',
+    auth: { type: 'basic', username: 'café', password: 'sécret' },
+  };
+  const input = JSON.stringify(config);
+  const unmasked = `Basic ${Buffer.from('café:sécret', 'utf8').toString('base64')}`;
+  const masked = `Basic ${Buffer.from('café:••••••••', 'utf8').toString('base64')}`;
+
+  for (const target of [
+    'cURL Command',
+    'JavaScript Fetch',
+    'Python Requests',
+    'All Snippets',
+  ]) {
+    const output = run('http-request-builder', input, 'Generate Code', {
+      target,
+      maskAuth: false,
+    });
+    assert.ok(
+      output.includes(unmasked),
+      `${target} includes Basic credentials`,
+    );
+  }
+
+  const safe = run('http-request-builder', input, 'Generate Code', {
+    target: 'All Snippets',
+  });
+  assert.ok(safe.includes(masked));
+  assert.ok(!safe.includes('sécret'));
+});
+
+test('Networking repair: cURL Converter UTF-8 Basic auth', () => {
+  const command = "curl -u 'café:sécret' 'https://api.devforge.local/v1/basic'";
+  const output = run('curl-converter', command, 'Convert cURL', {
+    targetLanguage: 'Structured JSON',
+  });
+  const parsed = JSON.parse(output);
+  assert.equal(
+    parsed.headers.Authorization,
+    `Basic ${Buffer.from('café:sécret', 'utf8').toString('base64')}`,
+  );
+});
+
+test('Networking repair: header masking preserves Set-Cookie attributes', () => {
+  const value = run(
+    'http-header-inspector',
+    'Set-Cookie: session_id=xyz890; Secure; Path=/; SameSite=Strict\nCookie: a=1; b=2',
+    'Inspect Headers',
+  );
+  const parsed = JSON.parse(value);
+  assert.equal(
+    parsed.headers[0].value,
+    'session_id=••••••••; Secure; Path=/; SameSite=Strict',
+  );
+  assert.equal(parsed.headers[1].value, 'a=••••••••; b=••••••••');
+});
+
+test('Networking repair: User Agent Parser classifies iPad correctly', () => {
+  const ua =
+    'Mozilla/5.0 (iPad; CPU OS 17_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.3 Mobile/15E148 Safari/604.1';
+  const parsed = JSON.parse(run('user-agent-parser', ua, 'Parse User-Agent'));
+  assert.equal(parsed.operatingSystem, 'iOS');
+  assert.equal(parsed.device.category, 'Tablet');
+  assert.equal(parsed.device.isMobile, true);
+});
+
+test('Networking repair: CIDR prefix accepts only decimal digits', () => {
+  assert.throws(
+    () => run('ip-cidr-calculator', '192.168.1.50/24abc', 'Calculate CIDR'),
+    /Invalid prefix length/,
+  );
+  assert.throws(
+    () => run('ip-cidr-calculator', '2001:db8::1/64.5', 'Calculate CIDR'),
+    /Invalid prefix length/,
+  );
+  assert.equal(
+    JSON.parse(run('ip-cidr-calculator', '192.168.1.50/24', 'Calculate CIDR'))
+      .networkAddress,
+    '192.168.1.0',
+  );
+});
+
+test('Networking repair: URL Parser masks href and detects bare host ports', () => {
+  const secured = JSON.parse(
+    run(
+      'url-parser',
+      'https://developer:secretPass@api.devforge.local:8080/v1/tools',
+      'Parse URL',
+    ),
+  );
+  assert.equal(secured.username, '••••••••');
+  assert.equal(secured.password, '••••••••');
+  assert.ok(!secured.href.includes('secretPass'));
+  assert.ok(secured.href.startsWith('https://%E2%80%A2'));
+
+  const bareHost = JSON.parse(
+    run('url-parser', 'localhost:8080/api?ok=true', 'Parse URL'),
+  );
+  assert.equal(bareHost.protocol, 'https:');
+  assert.equal(bareHost.hostname, 'localhost');
+  assert.equal(bareHost.port, '8080');
 });

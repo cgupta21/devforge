@@ -82,6 +82,14 @@ export function buildGradientCss(config) {
   return `linear-gradient(${angle}deg, ${stopsStr})`;
 }
 
+export function formatGradientCss(css, format) {
+  if (format === 'background') return `background: ${css};`;
+  if (format === 'full-rule') {
+    return `.devforge-gradient {\n  background-image: ${css};\n  background-repeat: no-repeat;\n}`;
+  }
+  return `background-image: ${css};`;
+}
+
 export const cssGradientTool = {
   id: 'css-gradient',
   name: 'CSS Gradient Generator',
@@ -109,15 +117,6 @@ export const cssGradientTool = {
       }
     }
 
-    const cssVal = buildGradientCss(config);
-    const fmt = options.outputFormat || 'background-image';
-
-    if (fmt === 'background') {
-      return `background: ${cssVal};`;
-    }
-    if (fmt === 'full-rule') {
-      return `.devforge-gradient {\n  background-image: ${cssVal};\n  background-repeat: no-repeat;\n}`;
-    }
-    return `background-image: ${cssVal};`;
+    return formatGradientCss(buildGradientCss(config), options.outputFormat);
   },
 };

@@ -35,9 +35,9 @@
 
 1. **Production Domain Selection:** Approved production domain configured as
    `https://devforge-tools.pages.dev` (`SITE_URL`).
-2. **Hosting Provider:** Choose preferred static hosting platform (Vercel or
-   Cloudflare Pages). Configurations for both are prepared (`vercel.json`,
-   `public/_headers`, `public/_redirects`).
+2. **Hosting Provider:** DevForge is deployed exclusively through Cloudflare
+   Pages. Configuration is provided by `public/_headers` and
+   `public/_redirects`.
 3. **Legal Document Review:** Have project owner/legal counsel review the
    drafts in `/privacy/` and `/terms/`.
 4. **Repository & Issue Links:** Update GitHub URLs in `package.json`,

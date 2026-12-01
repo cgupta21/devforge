@@ -89,10 +89,13 @@ export const caseConverterTool = {
   ],
   example: 'dev_forge enterprise architecture platform',
   options: [],
-  run: (input, action = 'camelCase') => {
+  run: (input, action = 'camelCase', options = {}) => {
     if (!input || !input.trim()) {
       throw new Error('Input is empty. Enter text to convert case.');
     }
-    return convertCase(input, action);
+    const target =
+      (action === 'Convert Case' && options.style ? options.style : action) ||
+      'camelCase';
+    return convertCase(input, target);
   },
 };

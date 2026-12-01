@@ -256,8 +256,11 @@ export const toolLoaders = {
 
   // Generators Suite
   password: () =>
-    import('../tools/generators/password.js').then((m) => m.passwordTool),
-  token: () => import('../tools/generators/token.js').then((m) => m.tokenTool),
+    import('../tools/generators/password.js').then(
+      (m) => m.passwordGeneratorTool,
+    ),
+  token: () =>
+    import('../tools/generators/token.js').then((m) => m.randomTokenTool),
   nanoid: () =>
     import('../tools/generators/nanoid.js').then((m) => m.nanoIdTool),
   'secure-random': () =>

@@ -43,18 +43,20 @@ export function parseUserAgentString(ua) {
   let os = 'Unknown OS';
   if (/Windows NT 10.0/i.test(s)) os = 'Windows 10 / 11';
   else if (/Windows/i.test(s)) os = 'Windows';
-  else if (/Macintosh|Mac OS X/i.test(s)) os = 'macOS';
-  else if (/Android/i.test(s)) os = 'Android';
   else if (/iPhone|iPad|iPod/i.test(s)) os = 'iOS';
+  else if (/Android/i.test(s)) os = 'Android';
+  else if (/Macintosh|Mac OS X/i.test(s)) os = 'macOS';
   else if (/Linux/i.test(s)) os = 'Linux';
 
   // Device Category
-  const isMobile = /Mobile|Android|iPhone|iPod/i.test(s);
+  // iPad user agents also contain "Mac OS X" and "Mobile", so tablets must be
+  // classified before those broader macOS/mobile markers.
   const isTablet = /iPad|Tablet/i.test(s);
-  const deviceType = isMobile
-    ? 'Mobile Phone'
-    : isTablet
-      ? 'Tablet'
+  const isMobile = !isTablet && /Mobile|Android|iPhone|iPod/i.test(s);
+  const deviceType = isTablet
+    ? 'Tablet'
+    : isMobile
+      ? 'Mobile Phone'
       : 'Desktop';
 
   return {

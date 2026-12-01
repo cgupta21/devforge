@@ -89,6 +89,7 @@ export const secureRandomTool = {
     let minBig;
     let maxBig;
     try {
+      if (!minStr.trim() || !maxStr.trim()) throw new Error('Empty bound');
       minBig = BigInt(minStr);
       maxBig = BigInt(maxStr);
     } catch {

@@ -55,6 +55,15 @@ export function buildGridCss(config) {
   if (config.alignItems && config.alignItems !== 'stretch') {
     containerLines.push(`  align-items: ${config.alignItems};`);
   }
+  if (config.justifyItems && config.justifyItems !== 'stretch') {
+    containerLines.push(`  justify-items: ${config.justifyItems};`);
+  }
+  if (config.alignContent && config.alignContent !== 'stretch') {
+    containerLines.push(`  align-content: ${config.alignContent};`);
+  }
+  if (config.autoFlow && config.autoFlow !== 'row') {
+    containerLines.push(`  grid-auto-flow: ${config.autoFlow};`);
+  }
 
   const containerCss = `.grid-container {\n${containerLines.join('\n')}\n}`;
 
@@ -70,6 +79,13 @@ export function buildGridCss(config) {
       lines.push(`  grid-row: ${it.rowStart} / span ${it.rowSpan};`);
     } else if (it.rowStart !== undefined) {
       lines.push(`  grid-row: ${it.rowStart};`);
+    }
+
+    if (it.alignSelf && it.alignSelf !== 'auto') {
+      lines.push(`  align-self: ${it.alignSelf};`);
+    }
+    if (it.justifySelf && it.justifySelf !== 'auto') {
+      lines.push(`  justify-self: ${it.justifySelf};`);
     }
 
     return `.grid-item-${idx + 1} {\n${lines.join('\n') || '  /* auto placement */'}\n}`;

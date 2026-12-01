@@ -5,6 +5,8 @@
  * and outputs human-readable difference summaries.
  */
 
+const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
+
 export function compareJsonValues(left, right, path = '') {
   const diffs = [];
 
@@ -68,13 +70,13 @@ export function compareJsonValues(left, right, path = '') {
 
   for (const key of allKeys) {
     const keyPath = path ? `${path}.${key}` : key;
-    if (!(key in left)) {
+    if (!hasOwn(left, key)) {
       diffs.push({
         type: 'added',
         path: keyPath,
         newValue: right[key],
       });
-    } else if (!(key in right)) {
+    } else if (!hasOwn(right, key)) {
       diffs.push({
         type: 'removed',
         path: keyPath,
@@ -151,7 +153,7 @@ export const jsonDiffTool = {
       modified = JSON.parse(secondaryInput);
     } else {
       const parsed = JSON.parse(input);
-      if (parsed && 'original' in parsed && 'modified' in parsed) {
+      if (parsed && hasOwn(parsed, 'original') && hasOwn(parsed, 'modified')) {
         original = parsed.original;
         modified = parsed.modified;
       } else if (Array.isArray(parsed) && parsed.length === 2) {
