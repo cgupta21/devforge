@@ -445,12 +445,20 @@ small {
 .palette-tool-symbol {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid var(--line);
   border-radius: 4px;
-  font-size: 16px;
+  color: var(--text-bright);
+  line-height: 0;
+}
+.palette-tool-symbol svg {
+  width: 20px;
+  height: 20px;
+  display: block;
+  overflow: visible;
 }
 .palette-tool-meta {
   flex: 1;

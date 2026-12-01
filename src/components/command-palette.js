@@ -4,7 +4,7 @@
  * Zero heavy tool imports - searches purely through lightweight metadata.
  */
 
-import { icons } from './icons.js';
+import { icons, getToolIcon } from './icons.js';
 
 export function createCommandPalette(allTools, onSelectTool) {
   let isOpen = false;
@@ -72,7 +72,7 @@ export function createCommandPalette(allTools, onSelectTool) {
       item.id = `palette-item-${tool.id}`;
 
       item.innerHTML = `
-        <span class="palette-tool-symbol">${tool.symbol || '⚙'}</span>
+        <span class="palette-tool-symbol">${getToolIcon(tool)}</span>
         <div class="palette-tool-meta">
           <div class="palette-tool-title">
             <span class="palette-tool-name">${escapeHtml(tool.name)}</span>
@@ -121,7 +121,7 @@ export function createCommandPalette(allTools, onSelectTool) {
   function filter(query) {
     const q = query.trim().toLowerCase();
     if (!q) {
-      filteredTools = allTools.slice(0, 30);
+      filteredTools = allTools;
     } else {
       filteredTools = allTools.filter((t) => {
         const text = `${t.name} ${t.desc} ${t.category} ${t.id}`.toLowerCase();
