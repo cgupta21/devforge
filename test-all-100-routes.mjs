@@ -25,7 +25,7 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
 };
 
-// Security headers mirroring vercel.json & public/_headers
+// Security headers mirroring public/_headers (Cloudflare Pages)
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'SAMEORIGIN',
